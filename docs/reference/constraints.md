@@ -1,0 +1,62 @@
+# Constraints
+
+What assaytrum-milter has to do because of assaytrum, the milter protocol and the mail servers around it. IDs such as TIM-001 are [requirements of assaytrum](https://github.com/photom/assaytrum/blob/main/docs/reference/design/README.md#requirements), and each one links to the section that states it.
+
+## Contents
+
+- [What the milter does](#what-the-milter-does)
+- [What the milter supplies to assaytrum](#what-the-milter-supplies-to-assaytrum)
+- [Settings](#settings)
+- [From the callbacks to assaytrum](#from-the-callbacks-to-assaytrum)
+- [Added header fields and the next hop](#added-header-fields-and-the-next-hop)
+
+## What the milter does
+
+- It signs with DKIM and DKIM2.
+- It verifies SPF, DKIM, DKIM2 and DMARC.
+- It deletes each Authentication-Results field that carries its own authserv-id and didn't come from a trusted MTA (RFC 8601 §5, [AR-005](https://github.com/photom/assaytrum/blob/main/docs/reference/design/authentication-results.md#reading-a-field)).
+
+It depends on the published `assaytrum` crate, never on its internals.
+
+## What the milter supplies to assaytrum
+
+| What | How | From |
+|---|---|---|
+| Answers to DNS questions | A native resolver | [STR-003](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#all-io-goes-through-the-caller) |
+| The verification time | The time at which the message was received | [TIM-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#the-verification-time) |
+| A signer | It signs with the keys of the milter | [SGN-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/signers.md#the-signer) |
+| Answers to public suffix questions, in RFC 7489 mode | From the Public Suffix List. The milter parses it with its own code and no third-party crate, to keep its supply chain small. It reloads the list while it runs, and downloads it at most once a day, as [publicsuffix.org](https://publicsuffix.org/list/) asks | [DMC-010](https://github.com/photom/assaytrum/blob/main/docs/reference/design/dmarc.md#public-suffixes) |
+| The ID of the message | The queue ID of the MTA, so that the log of the MTA, the log of the milter and the events of assaytrum join on one ID | [TRC-014](https://github.com/photom/assaytrum/blob/main/docs/reference/trace-format.md#events) |
+
+## Settings
+
+| Rule | Reason | From |
+|---|---|---|
+| The milter doesn't offer the switch that turns off time checks | On live mail, an expired signature that still passes makes a replay easier | [TIM-002](https://github.com/photom/assaytrum/blob/main/docs/reference/design/dkim.md#time-checks) |
+| Full traces are off by default, and an operator can turn them on | A trace can hold addresses and the contents of header fields | [TRC-006](https://github.com/photom/assaytrum/blob/main/docs/reference/trace-format.md#what-a-trace-holds) |
+| Each Authentication-Results result has its `reason` with traces off too | The `reason` comes from the typed result, not from the trace | [AR-002](https://github.com/photom/assaytrum/blob/main/docs/reference/design/authentication-results.md#the-field) |
+
+## From the callbacks to assaytrum
+
+| rust-milter | assaytrum | From |
+|---|---|---|
+| A header field, with LF between folded lines and its leading space | A header field in the LF form, with nothing removed | [STR-008](https://github.com/photom/assaytrum/blob/main/docs/reference/design/header-section.md#fields-from-a-milter) |
+| `SMFIC_BODY`, at most 65,535 bytes with CRLF line endings | One body chunk. The milter frees its memory when the command ends | [STR-001, STR-007](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#input) |
+| `SMFIC_BODYEOB` | The end of the message, also when no `SMFIC_BODY` came before it | [CHK-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/lifecycle.md#a-check-from-start-to-end) |
+
+The milter always requests `ProtocolOptions::HEADER_LEADING_SPACE` from rust-milter, which negotiates `SMFIP_HDR_LEADSPC` ([rust-milter ADR 0020](https://github.com/photom/rust-milter/blob/main/docs/adr/0020-protocol-options-are-a-fixed-handler-method-and-close-when-missing.md)).
+
+- Without the option, the MTA removes one leading space from each value. The milter then can't tell `From: x` from `From:x`, and can't always rebuild the field for `simple` header canonicalization.
+- With the option, the MTA stores the value of an added field as the milter gives it. The milter therefore asks assaytrum for fields whose value starts with the space ([STR-009](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#output)).
+- The option needs version 6 of the milter protocol. When the MTA doesn't offer it, rust-milter closes the connection.
+
+## Added header fields and the next hop
+
+An added header field goes to the MTA in one packet. Neither Sendmail nor Postfix limits the size of that packet, and Postfix stores the field without cutting it. The limits apply at the server that receives the mail next ([rust-milter: Headers and body](https://github.com/photom/rust-milter/blob/main/docs/reference/milter-protocol.md#headers-and-body)):
+
+| Next hop | Limit | What happens to a larger field |
+|---|---|---|
+| Postfix with a milter | 60,000 bytes for each header field | Postfix cuts it, and a signature in it or over it fails |
+| Sendmail | `MaxHeadersLength`, 32,768 bytes by default for all header fields together | Sendmail rejects the message |
+
+These limits belong to the next hop. The milter can only check the length of each field before it adds it, and decide what to do with a field that the next hop is likely to cut or reject. DKIM2 fields can grow to such sizes, because their recipes can hold earlier header fields and body lines.
