@@ -28,7 +28,6 @@ A section number without a document, and "draft-12", mean [draft-ietf-dkim-dkim2
   - [Quality](#quality)
 - [Limits](#limits)
 - [Known limitations](#known-limitations)
-- [Open questions](#open-questions)
 
 ## Context
 
@@ -58,7 +57,7 @@ In scope:
 Out of scope:
 
 - Changing a message for the operator, such as a footer, a subject tag or a new From field. The list software or the filter does that.
-- Rewriting MAIL FROM for forwarded mail ([question 7](#open-questions))
+- Rewriting MAIL FROM for forwarded mail. The list or the MTA does that, and it also takes the mail that comes back.
 - DMARC aggregate and failure reports
 - Reading or rebuilding delivery status notifications (draft-12 §16.3 and §16.4). assaytrum reads no MIME structure.
 - ARC, BIMI, Sender ID and ADSP
@@ -113,10 +112,11 @@ Out of scope:
 |---|---|
 | ACT-001 | The operator sets an action for each of these outcomes: SPF `fail`, DKIM2 FAIL, DKIM2 PERMERROR, and DMARC `fail` under `p=quarantine` and under `p=reject`. |
 | ACT-002 | The actions are to accept the message, to quarantine it in the MTA, and to reject it with 550 and an enhanced status code 5.7.x (draft-12 §13.3, RFC 7372). |
-| ACT-003 | The default action is to accept the message and to add the results. RFC 9989 §5.4 says that receivers SHOULD NOT reject a message solely because of `p=reject` ([question 4](#open-questions)). |
+| ACT-003 | The default action is to accept the message and to add the results. RFC 9989 §5.4 says that receivers SHOULD NOT reject a message solely because of `p=reject`. |
 | ACT-004 | On DKIM2 TEMPERROR, the gateway defers the message with 451 4.7.5 (draft-12 §13.2 and §13.3). |
 | ACT-005 | LOCALPASS never counts as a pass. The gateway refuses the message unless the operator trusts the signing domain of every null body recipe that the result names. |
 | ACT-006 | The log names the outcome, the published policy and the action, also when the action is to accept the message. |
+| ACT-007 | On DMARC `temperror`, the gateway defers the message with 451 4.4.3 when the operator has set an action other than to accept for DMARC `fail`, under either policy. Otherwise it accepts the message, since it would accept a `fail` too, and records `temperror` in Authentication-Results. It never reports `temperror` as a pass. RFC 9989 §4.10.1 allows both. |
 
 ### Original messages
 
@@ -146,9 +146,9 @@ sequenceDiagram
 |---|---|
 | ORG-001 | The gateway writes a record for each message whose DKIM2 result is PASS, before it accepts the message. It writes none for other messages. One without DKIM2 fields needs no recipe, since the signer adds the first signature (§12.1), and one that didn't pass can't be signed (§12). |
 | ORG-002 | A record holds the message byte for byte as the gateway received it, its ID, the time, the DKIM2 result and the version of the record format. It is one file or one S3 object, so no reader finds half of it. |
-| ORG-003 | The record has the ID `<MTA-ID>.<queue ID>.<random part>`. The random part has 128 bits from the operating system. The first two parts help an operator to find the message in the log of the MTA. The random part makes the ID unique, and nobody can guess the ID of another message ([question 1](#open-questions)). |
+| ORG-003 | The record has the ID `<MTA-ID>.<queue ID>.<random part>`. The random part has 128 bits from the operating system. The first two parts help an operator to find the message in the log of the MTA. They can name two messages, because Postfix uses its short queue IDs again by default (`enable_long_queue_ids = no`). The random part makes the ID unique, and nobody can guess the ID of another message. |
 | ORG-004 | The MTA-ID is the host name that the MTA sends in the macro `j`, unless the operator sets one. Several MTAs can share one milter process, and each then has its own MTA-ID. |
-| ORG-005 | The gateway puts the ID in an X-Assaytrum-ID field at the top of the message. DKIM2 leaves `X-*` fields out of its hashes (§4), so the field needs no recipe. |
+| ORG-005 | The gateway puts the ID in an X-Assaytrum-ID field at the top of the message that it hands on. The stored message doesn't get the field. DKIM2 leaves `X-*` fields out of its hashes (§4), so the field needs no recipe. |
 | ORG-006 | The gateway deletes every X-Assaytrum-ID field that a message has when it arrives. The signer reads the topmost one and deletes them all, so that no ID leaves the operator's systems. |
 | ORG-007 | The signer checks the form of the ID before it makes a file name or an S3 key from it. An ID with another character, such as `/`, counts as no ID. |
 | ORG-008 | When the message still has the hashes of its highest Message-Instance, the signer adds only a DKIM2-Signature. Otherwise it compares the message with the original, as assaytrum's guide [Forward a changed message with DKIM2](https://github.com/photom/assaytrum/blob/main/docs/how-to/forward-a-changed-message.md#compare-two-versions-of-the-message) describes. |
@@ -178,12 +178,13 @@ sequenceDiagram
 | SIG-004 | For DKIM, the signing domain is the From domain or a parent of it. When the signer has no key for them, it uses the MAIL FROM domain or a parent of it. |
 | SIG-005 | A domain can have several keys at once, with different algorithms and selectors. With DKIM2, all keys of a domain sign in one field (practices draft §3.2). |
 | SIG-006 | The signature of a message that already has a DKIM2 signature gets the flag `exploded` when the transaction has more than one recipient, or when the operator lists the MAIL FROM domain as the domain of a mailing list (§12.5). A first signature never gets it. The signer can't see the other transactions of a list. |
-| SIG-007 | `rt=` holds every RCPT TO of the transaction, and each recipient can read it. A blind copy MUST NOT appear there (§10.6). When a transaction has several recipients and one of them isn't in To or Cc, the signer adds no DKIM2 signature and logs why. The how-to guide sets the MTA in front of the signer to one recipient per transaction, which avoids this case ([question 6](#open-questions)). |
-| SIG-008 | When the signer can't sign a message with DKIM2, it signs with DKIM alone, sends the message on and logs why. This covers a forwarded message without an ID or a record, and a DKIM2 signing that stops with an error. The operator can choose to refuse these messages with a 550 reply ([question 3](#open-questions)). |
+| SIG-007 | `rt=` holds every RCPT TO of the transaction, and each recipient can read it. A blind copy MUST NOT appear there (§10.6). When a transaction has several recipients and one of them isn't in To or Cc, the signer adds no DKIM2 signature and logs why. |
+| SIG-008 | When the signer can't sign a message with DKIM2, it signs with DKIM alone, sends the message on and logs why. This covers a forwarded message without an ID or a record, and a DKIM2 signing that stops with an error. A receiver that checks DKIM2 gets FAIL for such a forwarded message and may refuse it. The operator can choose to refuse these messages with a 550 reply, so that the sender hears of it. |
 | SIG-009 | The recipes put removed lines back into the message, and each recipient can read them. For systems that remove viruses or private text, the operator can set a null body recipe for a signing domain. |
 | SIG-010 | Mail with an empty MAIL FROM, such as the notifications that the MTA writes itself, gets the signature of its From domain. |
 | SIG-011 | For DKIM, the operator can set the header fields to sign, the lifetime of the signature and the canonicalization. The defaults are `relaxed/relaxed`, no expiration, and a list that names From once more than the message has it. |
 | SIG-012 | assaytrum verifies each signature with the public key before the signer adds it, so a wrong key file doesn't damage mail. The operator can turn this off. |
+| SIG-013 | A mailing list needs one recipient per transaction at the signer. The recipients of a list normally aren't in To or Cc, so a list that sends to several of them in one transaction would never get a DKIM2 signature (SIG-007). The how-to guide states this as a requirement for lists and shows the setting of the MTA in front of the signer. |
 
 ### DNS
 
@@ -230,7 +231,8 @@ sequenceDiagram
 | PKG-001 | Each release has one program for each processor type. It is built for the C library of Rocky Linux 8 (glibc 2.28), the oldest of the supported systems, and runs on all of them. |
 | PKG-002 | The program uses no OpenSSL of the system, since the supported systems have different versions of it. |
 | PKG-003 | A release has a `.deb` and an `.rpm` package with a systemd unit. The unit works with systemd 239 (Rocky Linux 8). |
-| PKG-004 | The milter depends on exact versions of assaytrum and miltertrum from crates.io. The DKIM2 part of assaytrum's API can change in any release, and miltertrum starts with alpha versions. |
+| PKG-004 | The milter depends on one exact version of assaytrum from crates.io, because the DKIM2 part of assaytrum's API can change in any release. |
+| PKG-005 | Until its first release, the milter depends on a fixed commit of miltertrum. Each release of the milter depends on miltertrum 0.1.0 or later from crates.io. |
 
 ### Quality
 
@@ -283,19 +285,7 @@ The operator can also set each of [assaytrum's limits](https://github.com/photom
 | List software can drop the X-Assaytrum-ID field, or write a new message, such as a digest | The signer finds no record (SIG-008), or signs the message as a new one |
 | A forwarder keeps the MAIL FROM of the sender, as a plain alias does | The chain of custody breaks (§12.2), so DKIM2 signing stops (SIG-008) |
 | A list keeps the From field and changes the body of another domain's message | DKIM2 signing stops, because §11.2 asks for a new From field (SIG-008) |
+| A list sends to several recipients in one transaction | The message gets no DKIM2 signature (SIG-007), so SIG-013 asks for one recipient per transaction |
 | The signer sees one SMTP transaction at a time | It can't know that a list sends the same message to others, and needs the setting of SIG-006 |
 | Postfix cuts a header field of more than 60,000 bytes when it has a milter | A very large DKIM2 field breaks at the next hop. LIM-011 keeps such fields out |
 | DKIM2 is a draft | Its fields and the settings of this milter can change in any release |
-
-## Open questions
-
-Each question has a recommendation, and the requirements above follow it.
-
-| Number | Question | Recommendation | Other choice |
-|---|---|---|---|
-| 1 | Does the ID get a random part? Postfix uses its short queue IDs again by default (`enable_long_queue_ids = no`), so MTA-ID and queue ID can name two messages, even on one host | Yes (ORG-003) | MTA-ID and queue ID alone, with `enable_long_queue_ids = yes` as a rule for operators |
-| 2 | Does the stored copy hold the X-Assaytrum-ID field? | No. The record keeps the ID next to the message, so the message stays as it arrived (ORG-002) | Add the field to the stored message. DKIM2 ignores it, so signing works the same |
-| 3 | What does the signer do with a forwarded message that it can't sign with DKIM2? | Sign with DKIM and send it on (SIG-008). A receiver that checks DKIM2 gets FAIL and may refuse it | Refuse it with 550, so the sender hears of it |
-| 4 | Does the gateway act on DMARC from the start? | No, it only reports until the operator sets an action (ACT-003) | Reject on `p=reject` and quarantine on `p=quarantine` by default |
-| 6 | What happens to a transaction with a hidden recipient? | No DKIM2 signature, and a warning in the log (SIG-007) | Defer the second and later recipients with 452, so that the MTA in front sends them one by one, later |
-| 7 | Does the signer rewrite MAIL FROM for forwarded mail? | Not in the first version. The list or the MTA does it | Rewrite it in the signer, which also has to accept and forward the returned mail |
