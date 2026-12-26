@@ -1,6 +1,6 @@
 # Requirements
 
-The requirements for assaytrum-milter, with an ID for each one. [Constraints](constraints.md) lists the rules that come from assaytrum, the milter protocol and the mail servers. Those rules hold too, and this document doesn't repeat them. The [glossary](glossary.md) explains the words, such as gateway milter, signer milter and record.
+The requirements for assaytrum-milter, with an ID for each one. [Constraints](constraints.md) lists the rules that come from assaytrum, the milter protocol and the mail servers. Those rules hold too, and this document doesn't repeat them. The [glossary](glossary.md) explains the milter's own words, such as gateway milter, signer milter and record.
 
 assaytrum-milter is a program that Postfix and Sendmail call for each message. It checks incoming mail with SPF, DKIM, DKIM2 and DMARC, and it signs outgoing mail with DKIM and DKIM2. When a system between the two changes a message, the milter still has the original and describes the change in the DKIM2 signature.
 
@@ -113,10 +113,10 @@ Out of scope:
 | ACT-001 | The operator sets an action for each of these outcomes: SPF `fail`, DKIM2 FAIL, DKIM2 PERMERROR, and DMARC `fail` under `p=quarantine` and under `p=reject`. |
 | ACT-002 | The actions are to accept the message, to quarantine it in the MTA, and to reject it with 550 and an enhanced status code 5.7.x (draft-12 §13.3, RFC 7372). |
 | ACT-003 | The default action is to accept the message and to add the results. RFC 9989 §5.4 says that receivers SHOULD NOT reject a message solely because of `p=reject`. |
-| ACT-004 | On DKIM2 TEMPERROR, the gateway milter defers the message with 451 4.7.5 (draft-12 §13.2 and §13.3). |
+| ACT-004 | On DKIM2 TEMPERROR, the gateway milter defers the message with 451 4.7.5 (draft-12 §13.2 and §13.3), also when the operator accepts a DKIM2 FAIL. When the sending server tries again, the message can still pass and get a record (ORG-001). |
 | ACT-005 | LOCALPASS never counts as a pass. The gateway milter refuses the message unless the operator trusts the signing domain of every null body recipe that the result names. |
 | ACT-006 | The log names the outcome, the published policy and the action, also when the action is to accept the message. |
-| ACT-007 | On DMARC `temperror`, the gateway milter defers the message with 451 4.4.3 when the operator has set an action other than to accept for DMARC `fail`, under either policy. Otherwise it accepts the message, since it would accept a `fail` too, and records `temperror` in Authentication-Results. It never reports `temperror` as a pass. RFC 9989 §4.10.1 allows both. |
+| ACT-007 | On DMARC `temperror`, the gateway milter defers the message with 451 4.4.3 when it would quarantine or reject a DMARC `fail` under the policy that the result names. When the result names no policy, it defers the message if it would quarantine or reject a `fail` under `p=quarantine` or `p=reject`. Otherwise it accepts the message and records `temperror` in Authentication-Results. It never reports `temperror` as a pass. RFC 9989 §4.10.1 allows both. |
 
 ### Original messages
 
@@ -132,6 +132,7 @@ sequenceDiagram
     participant N as Signer milter
     M->>G: Message
     G->>G: Check with DKIM2, result PASS
+    G->>G: Remove X-Assaytrum-ID fields that came with it
     G->>S: Write the record
     G->>M: Add X-Assaytrum-ID, accept
     M->>L: Message
@@ -145,11 +146,11 @@ sequenceDiagram
 | ID | Requirement |
 |---|---|
 | ORG-001 | The gateway milter writes a record for each message whose DKIM2 result is PASS, before it accepts the message. It writes none for other messages. One without DKIM2 fields needs no recipe, since the signer milter adds the first signature (§12.1), and one that didn't pass can't be signed (§12). |
-| ORG-002 | A record holds the message byte for byte as the gateway milter received it, the record ID, the time, the DKIM2 result and the version of the record format. It is one file or one S3 object, so no reader finds half of it. |
+| ORG-002 | A record holds the message, the record ID, the time, the DKIM2 result and the version of the record format. The message is stored byte for byte as the gateway milter received it, but without X-Assaytrum-ID fields. It is one file or one S3 object, so no reader finds half of it. |
 | ORG-003 | The record ID is `<MTA-ID>.<queue ID>.<random part>`. The random part has 128 bits from the operating system. The first two parts help an operator to find the message in the log of the MTA. They can name two messages, because Postfix uses its short queue IDs again by default (`enable_long_queue_ids = no`). The random part makes the record ID unique, and nobody can guess the record ID of another message. |
 | ORG-004 | The MTA-ID is the host name that the MTA sends in the macro `j`, unless the operator sets one. Several MTAs can share one milter process, and each then has its own MTA-ID. |
-| ORG-005 | The gateway milter puts the record ID in an X-Assaytrum-ID field at the top of the message that it hands on. The stored message doesn't get the field. DKIM2 leaves `X-*` fields out of its hashes (§4), so the field needs no recipe. |
-| ORG-006 | The gateway milter deletes every X-Assaytrum-ID field that a message has when it arrives. The signer milter reads the topmost one and deletes them all, so that no record ID leaves the operator's systems. |
+| ORG-005 | The gateway milter puts the record ID in an X-Assaytrum-ID field at the top of the message that it hands on. DKIM2 leaves `X-*` fields out of its hashes (§4), so the field needs no recipe. For this reason the name starts with `X-`, although RFC 6648 §3 advises against that in new names. |
+| ORG-006 | The gateway milter removes every X-Assaytrum-ID field that a message has when it arrives, before it stores the message and adds its own field. The signer milter reads the topmost one and deletes them all, so that no record ID leaves the operator's systems. |
 | ORG-007 | The signer milter checks the form of the record ID before it makes a file name or an S3 key from it. A record ID with another character, such as `/`, counts as none. |
 | ORG-008 | When the message still has the hashes of its highest Message-Instance, the signer milter adds only a DKIM2-Signature. Otherwise it compares the message with the original, as assaytrum's guide [Forward a changed message with DKIM2](https://github.com/photom/assaytrum/blob/main/docs/how-to/forward-a-changed-message.md#compare-two-versions-of-the-message) describes. |
 | ORG-009 | When the original doesn't have the hashes of the highest Message-Instance, assaytrum stops the signing. The signer milter then goes on as for a message without a record (SIG-008). |
