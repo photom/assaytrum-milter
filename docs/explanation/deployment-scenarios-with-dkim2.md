@@ -1,13 +1,13 @@
-# Blueprint with DKIM2
+# Deployment scenarios with DKIM2
 
-What assaytrum-milter does when the operator uses DKIM2 in addition to SPF, DKIM and DMARC. The three cases, the two paths and the example domains are those of [Blueprint without DKIM2](blueprint-without-dkim2.md). A section number such as §12.2 means [draft-ietf-dkim-dkim2-spec-12](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-spec-12).
+What assaytrum-milter does when the operator uses DKIM2 in addition to SPF, DKIM and DMARC. The three cases, the two paths and the example domains are those of [Deployment scenarios without DKIM2](deployment-scenarios-without-dkim2.md). A section number such as §12.2 means [draft-ietf-dkim-dkim2-spec-12](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-spec-12).
 
 ## Contents
 
 - [What DKIM2 changes](#what-dkim2-changes)
-- [Case 1: receive and forward](#case-1-receive-and-forward)
+- [Case 1: receive mail](#case-1-receive-mail)
 - [Case 2: send through a cloud ESP](#case-2-send-through-a-cloud-esp)
-- [Case 3: send from the operator's own systems](#case-3-send-from-the-operators-own-systems)
+- [Case 3: send through the operator's own systems](#case-3-send-through-the-operators-own-systems)
 - [Hard bounces and their signing domain](#hard-bounces-and-their-signing-domain)
 
 ## What DKIM2 changes
@@ -16,36 +16,91 @@ A DKIM2 signature names MAIL FROM and RCPT TO, and the next hop compares them wi
 
 | | Without DKIM2 | With DKIM2 |
 |---|---|---|
-| MAIL FROM in case 1 | Stays as it is | Rewritten to the operator's domain |
-| Signer milter in case 1 | Signs only bounces | Adds the next DKIM2 signature |
-| Store in case 1 | None | Results and originals |
-| SPF at the next hop in case 1 | Normally fails | Passes when the SPF record of the operator lists the last MTA |
-| A changed message in case 1 | The signature of the sender fails | DKIM2 passes, because the change is described |
-| Hard bounce in case 1 | Goes to the outside sender | Goes to the operator |
+| MAIL FROM of forwarded mail (case 1) | Stays as it is | Rewritten to the operator's domain |
+| Signer milter for forwarded mail | Adds a DKIM signature | Adds a DKIM signature and the next DKIM2 signature |
+| Store for forwarded mail | None | Results and originals |
+| SPF of forwarded mail at the next hop | Normally fails | Passes when the SPF record of the operator lists the last MTA |
+| Forwarded mail that a filter changed | The signature of the sender fails | DKIM2 passes, because the change is described |
+| Hard bounce of forwarded mail | Goes to the outside sender | Goes to the operator |
 | Signer milter in case 2 | Adds a DKIM signature | Adds a DKIM signature, and the first DKIM2 signature when the ESP hasn't added one |
 | Signer milter in case 3 | Adds a DKIM signature | Adds a DKIM signature and the first DKIM2 signature |
 
-The signer milter adds its DKIM signatures as before. They don't disturb DKIM2, whose hashes leave out DKIM-Signature fields (§4).
+Mail for the operator's own mailboxes takes the same way with and without DKIM2.
+
+The signer milter adds its DKIM signatures as without DKIM2. They don't disturb DKIM2, whose hashes leave out DKIM-Signature fields (§4).
 
 In the diagrams, "DKIM2 i=2 d=company.test" means the second DKIM2 signature of a message, made in the name of `company.test`.
 
-## Case 1: receive and forward
+## Case 1: receive mail
+
+### Deliver to own mailboxes
+
+```mermaid
+flowchart LR
+    sender["Outside sender<br/>alice@sender.test"] --> first["First MTA,<br/>verifier milter"]
+    first --> filter["Filter"]
+    filter --> last["Last MTA,<br/>signer milter"]
+    last --> box["Operator's mailbox<br/>bob@company.test"]
+    box -.->|"5xx"| last
+    last -.->|"hard bounce, signed<br/>for company.test"| sender
+```
+
+#### Normal path of delivery
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant S as Outside sender
+    participant F as First MTA,<br/>verifier milter
+    participant C as Filter
+    participant L as Last MTA,<br/>signer milter
+    participant M as Operator's mailbox
+    S->>F: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test<br/>DKIM2 i=1 d=sender.test
+    Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC, acts on the<br/>results, adds<br/>Authentication-Results
+    F->>C: same envelope
+    Note over C: Can change the message
+    C->>L: same envelope
+    Note over L: Adds nothing
+    L->>M: same envelope
+```
+
+No other mail system checks the message after the last MTA. It therefore needs no DKIM2 signature, and MAIL FROM can stay.
+
+The verifier milter doesn't know whether a message will be delivered or forwarded. When both kinds of mail pass the same first MTA, it writes the record for a forwarded message (below) for each message with DKIM2 PASS.
+
+#### Hard bounce of delivery
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant O as Outside sender
+    participant L as Last MTA,<br/>signer milter
+    participant N as Operator's mailbox
+    L->>N: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test
+    N-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>O: MAIL FROM empty<br/>RCPT TO alice@sender.test<br/>DKIM2 i=1 d=company.test
+```
+
+The refused message was sent to `company.test`, and the signature of the bounce is for the same domain. A sender that uses DKIM2 can therefore check that the bounce comes from the right system (§16.4).
+
+### Forward to another mail system
 
 A filter, an alias, a mailing list or a mailbox between the two MTAs can change the message or its recipient.
 
 ```mermaid
 flowchart LR
     sender["Outside sender<br/>alice@sender.test"] --> first["First MTA,<br/>verifier milter"]
-    first --> between["Filter, alias,<br/>list or mailbox"]
+    first --> between["Filter, alias, list or<br/>mailbox of bob@company.test"]
     between --> last["Last MTA,<br/>signer milter"]
-    last --> next["Next hop, mailbox of<br/>bob@company.test"]
+    last --> next["Next hop, mailbox of<br/>carol@other.test"]
     first -->|"results, original"| store[("Store")]
     store --> last
     next -.->|"5xx"| last
     last -.->|"hard bounce"| operator["Operator's mailbox<br/>bounces@company.test"]
 ```
 
-### Normal path
+#### Normal path of forwarding
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -60,11 +115,11 @@ sequenceDiagram
     Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC, acts on the<br/>results, adds<br/>Authentication-Results
     F->>D: results, and the original<br/>when DKIM2 gives PASS
     F->>B: message with X-Assaytrum-ID
-    Note over F,B: MAIL FROM is rewritten here,<br/>and the message can change
-    B->>L: MAIL FROM bounces@company.test<br/>RCPT TO bob@company.test
+    Note over F,B: MAIL FROM is rewritten here.<br/>The message and the<br/>recipient can change
+    B->>L: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test
     D->>L: results and original
     Note over L: Compares the message<br/>with the original,<br/>describes the change,<br/>signs with DKIM and DKIM2
-    L->>N: MAIL FROM bounces@company.test<br/>RCPT TO bob@company.test<br/>DKIM2 i=1 d=sender.test<br/>DKIM2 i=2 d=company.test
+    L->>N: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test<br/>DKIM2 i=1 d=sender.test<br/>DKIM2 i=2 d=company.test
     Note over N: DKIM2 PASS, or LOCALPASS<br/>with a null recipe
 ```
 
@@ -74,13 +129,15 @@ The new MAIL FROM is an address in the domain that the message was sent to. It t
 
 Postfix and Sendmail give a milter the MAIL FROM address as the client sent it. A rewrite by the last MTA itself comes too late for the signer milter, so the first MTA or a system between the two has to do it. The verifier milter still sees the address of the sender.
 
+The rewriting has a side effect: SPF then passes at the next hop for the operator's domain. A message from a stranger with a forged From field of this domain, such as `ceo@company.test`, would pass DMARC there. The first MTA has to refuse such messages, for example because the operator publishes the DMARC policy `p=reject` for the domain and the verifier milter follows it.
+
 A message that arrived with DKIM2 fields and didn't get PASS receives no DKIM2 signature, since §12 forbids it. One that arrived without DKIM2 receives none either, because the operator adds a first signature only to its own mail.
 
 The comparison finds any change between the two MTAs, whoever made it. The operator doesn't have to tell the milter what the filter or the list does to a message. When the body changed and the From field names an outside domain, the draft also asks for a new From field or a null recipe (§11.2). A null recipe says that the original body can't be restored, and the best result at the next hop is then LOCALPASS (§13, §14.1).
 
 The draft also has the `nd=` tag, with which MAIL FROM can stay when the next hop has an arrangement with the operator (§12.3). Writing `nd=` is out of scope.
 
-### Hard bounce
+#### Hard bounce of forwarding
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -89,7 +146,7 @@ sequenceDiagram
     participant O as Operator's mailbox
     participant L as Last MTA,<br/>signer milter
     participant N as Next hop
-    L->>N: MAIL FROM bounces@company.test<br/>RCPT TO bob@company.test
+    L->>N: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test
     N-->>L: 5xx
     Note over L: The MTA writes the bounce,<br/>the signer milter signs it
     L->>O: MAIL FROM empty<br/>RCPT TO bounces@company.test<br/>DKIM2 i=1 d=company.test
@@ -172,15 +229,16 @@ sequenceDiagram
 
 §16.2 asks for a signature of the domain that the message was sent to, here `other.test`, and the last MTA has no key for it. The signature for `company.test` shows the ESP who wrote the bounce, but it doesn't make the bounce one that the ESP may pass on under §16.4.
 
-## Case 3: send from the operator's own systems
+## Case 3: send through the operator's own systems
 
 ```mermaid
 flowchart LR
-    own["On-premises mail server<br/>or application"] --> last["Last MTA,<br/>signer milter"]
+    mua["Mail program (MUA) of<br/>alice@company.test"] --> last["Last MTA,<br/>signer milter"]
+    own["On-premises mail server<br/>or application"] --> last
     program["Program on<br/>the MTA host"] --> last
     last --> next["Next hop, mailbox of<br/>carol@other.test"]
     next -.->|"5xx"| last
-    last -.->|"hard bounce"| own
+    last -.->|"hard bounce"| mua
 ```
 
 ### Normal path
@@ -188,12 +246,15 @@ flowchart LR
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
 sequenceDiagram
+    participant U as MUA of alice
     participant O as On-premises mail<br/>server or application
     participant P as Program on<br/>the MTA host
     participant L as Last MTA,<br/>signer milter
     participant N as Next hop
-    alt Over SMTP
-        O->>L: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
+    alt With SMTP AUTH
+        U->>L: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
+    else Over SMTP
+        O->>L: MAIL FROM app@company.test<br/>RCPT TO carol@other.test
     else With the sendmail command
         P->>L: MAIL FROM report@company.test<br/>RCPT TO carol@other.test
     end
@@ -203,6 +264,8 @@ sequenceDiagram
 ```
 
 The chain of custody starts at the last MTA. Systems in front of it can change the message as they like, because no DKIM2 signature exists yet.
+
+A MUA can send a message with a blind copy (Bcc) to all recipients in one transaction. A DKIM2 signature names every RCPT TO of the transaction, and each recipient can read it. A blind copy must not appear there (§10.6), so the signer milter adds no DKIM2 signature to such a message. An MTA in front of the last one solves this when it hands over the message once for each recipient.
 
 ### Hard bounce
 
@@ -220,6 +283,6 @@ sequenceDiagram
 
 ## Hard bounces and their signing domain
 
-A bounce gets its first DKIM2 signature in the name of the domain in its From field. It reaches the signer milter [as without DKIM2](blueprint-without-dkim2.md#hard-bounces-and-the-signer-milter). Case 1 now needs the signer milter in `smtpd_milters` of Postfix too, because it also signs the forwarded mail.
+A bounce gets its first DKIM2 signature in the name of the domain in its From field. It reaches the signer milter [as without DKIM2](deployment-scenarios-without-dkim2.md#hard-bounces-and-the-signer-milter).
 
 §16.2 asks that the signing domain match the domain that the refused message was sent to. The receiver of the bounce can then check that the right system wrote it (§16.4). An MTA uses one From domain for all its bounces, so an operator with several unrelated domains can fulfil this for one of them per MTA. Bounces for the other domains still have a valid signature, but the receiver can't authenticate them as bounces.
