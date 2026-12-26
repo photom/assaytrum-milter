@@ -15,7 +15,7 @@ What assaytrum-milter does in three kinds of mail systems when the operator uses
 
 | Case | Mail comes from | Mail goes to | Verifier milter | Signer milter | Store |
 |---|---|---|---|---|---|
-| 1 | The Internet | The operator's own mailboxes, or another mail system | Yes | For bounces and for forwarding | No |
+| 1 | The Internet | The operator's own mailboxes, or another mail system | Yes | For bounces and for forwards | No |
 | 2 | The operator's users at a cloud email service provider (ESP) | The Internet | Yes | Yes | Results |
 | 3 | The operator's users with a mail program (MUA), and the operator's own systems | The Internet | No | Yes | No |
 
