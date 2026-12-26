@@ -39,17 +39,17 @@ It depends on the published `assaytrum` crate, never on its internals.
 
 ## From the callbacks to assaytrum
 
-| rust-milter | assaytrum | From |
+| miltertrum | assaytrum | From |
 |---|---|---|
 | A header field, with LF between folded lines and its leading space | A header field in the LF form, with nothing removed | [STR-008](https://github.com/photom/assaytrum/blob/main/docs/reference/design/header-section.md#fields-from-a-milter) |
 | `SMFIC_BODY`, at most 65,535 bytes with CRLF line endings | One body chunk. The milter frees its memory when the command ends | [STR-001, STR-007](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#input) |
 | `SMFIC_BODYEOB` | The end of the message, also when no `SMFIC_BODY` came before it | [CHK-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/lifecycle.md#a-check-from-start-to-end) |
 
-The milter always requests `ProtocolOptions::HEADER_LEADING_SPACE` from rust-milter, which negotiates `SMFIP_HDR_LEADSPC` ([rust-milter ADR 0020](https://github.com/photom/rust-milter/blob/main/docs/adr/0020-protocol-options-are-a-fixed-handler-method-and-close-when-missing.md)).
+The milter always requests `ProtocolOptions::HEADER_LEADING_SPACE` from miltertrum, which negotiates `SMFIP_HDR_LEADSPC` ([miltertrum ADR 0020](https://github.com/photom/miltertrum/blob/main/docs/adr/0020-protocol-options-are-a-fixed-handler-method-and-close-when-missing.md)).
 
 - Without the option, the MTA removes one leading space from each value. The milter then can't tell `From: x` from `From:x`, and can't always rebuild the field for `simple` header canonicalization.
 - With the option, the MTA stores the value of an added field as the milter gives it. The milter therefore asks assaytrum for fields whose value starts with the space ([STR-009](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#output)).
-- The option needs version 6 of the milter protocol. When the MTA doesn't offer it, rust-milter closes the connection.
+- The option needs version 6 of the milter protocol. When the MTA doesn't offer it, miltertrum closes the connection.
 
 ## Acting on the results
 
@@ -57,12 +57,12 @@ assaytrum reports results and acts on nothing ([GEN-006](https://github.com/phot
 
 | Rule | Reason | From |
 |---|---|---|
-| When DMARC gives `temperror`, the milter defers the message with a 4xx reply. It never treats the message as a pass | The sending server tries again, and the check can finish once DNS answers. A sender can also cause `temperror` on purpose, and would get past `p=reject` if the milter accepted the message | [DMC-013](https://github.com/photom/assaytrum/blob/main/docs/reference/design/dmarc.md#unfinished-results), [ADR 0134](https://github.com/photom/assaytrum/blob/main/docs/adr/0134-dmarc-gives-temperror-when-spf-or-dkim-had-a-temporary-error-at-a-domain-that-could-align.md), [Handle DMARC temporary errors](https://github.com/photom/assaytrum/blob/main/docs/how-to/handle-dmarc-temporary-errors.md) |
+| When DMARC gives `temperror`, the milter defers the message if the operator has set an action other than to accept for DMARC `fail` ([ACT-007](requirements.md#acting-on-the-results)). It never reports `temperror` as a pass | The sending server tries again, and the check can finish once DNS answers. A sender can also cause `temperror` on purpose, and would get past a milter that rejects on `fail` and accepts on `temperror`. A milter that accepts a `fail` gains nothing from a delay | [DMC-013](https://github.com/photom/assaytrum/blob/main/docs/reference/design/dmarc.md#unfinished-results), [ADR 0134](https://github.com/photom/assaytrum/blob/main/docs/adr/0134-dmarc-gives-temperror-when-spf-or-dkim-had-a-temporary-error-at-a-domain-that-could-align.md), [Handle DMARC temporary errors](https://github.com/photom/assaytrum/blob/main/docs/how-to/handle-dmarc-temporary-errors.md) |
 | Before the milter adds an Authentication-Results field, it reads `CheckResults::first_line_folded`. When the value is `Some(true)`, the milter refuses the message or puts another field between the new field and the first line of the header section | That line starts with a space or a tab, so it would become part of the field above it (RFC 5322 §2.2.3). A sender can add a result with it, such as ` ; dmarc=pass` | [AR-007](https://github.com/photom/assaytrum/blob/main/docs/reference/design/header-section.md#a-first-line-that-starts-with-white-space), [ADR 0129](https://github.com/photom/assaytrum/blob/main/docs/adr/0129-signing-stops-and-a-check-says-so-when-the-first-line-of-the-header-section-starts-with-a-space-or-a-tab.md) |
 
 ## Added header fields and the next hop
 
-An added header field goes to the MTA in one packet. Neither Sendmail nor Postfix limits the size of that packet, and Postfix stores the field without cutting it. The limits apply at the server that receives the mail next ([rust-milter: Headers and body](https://github.com/photom/rust-milter/blob/main/docs/reference/milter-protocol.md#headers-and-body)):
+An added header field goes to the MTA in one packet. Neither Sendmail nor Postfix limits the size of that packet, and Postfix stores the field without cutting it. The limits apply at the server that receives the mail next ([miltertrum: Headers and body](https://github.com/photom/miltertrum/blob/main/docs/reference/milter-protocol.md#headers-and-body)):
 
 | Next hop | Limit | What happens to a larger field |
 |---|---|---|
