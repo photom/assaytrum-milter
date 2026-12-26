@@ -15,7 +15,7 @@ What assaytrum-milter does in three kinds of mail systems when the operator uses
 
 | Case | Mail comes from | Mail goes to | Verifier milter | Signer milter | Store |
 |---|---|---|---|---|---|
-| 1 | The Internet | The operator's own mailboxes, on-premises or in the cloud, or another mail system | Yes | For bounces only | No |
+| 1 | The Internet | The operator's own mailboxes, on-premises or in the cloud, or another mail system | Yes | For bounces and for the operator's own mailing lists | No |
 | 2 | The operator's users at a cloud email service provider (ESP) | The Internet | Yes | Yes | Results |
 | 3 | The operator's users with a mail program (MUA), and the operator's own systems | The Internet | No | Yes | No |
 
@@ -27,6 +27,7 @@ flowchart TD
     origin -->|"Outside sender"| goes(["Where does it go?"])
     goes -->|"Operator's<br/>own mailboxes"| a["Case 1: receive<br/>and deliver"]
     goes -->|"Another<br/>mail system"| f["Case 1: receive<br/>and forward"]
+    goes -->|"Operator's own<br/>mailing list"| m["Case 1: receive<br/>and distribute"]
     origin -->|"Operator's users<br/>or systems"| cloud(["Does it come through<br/>a cloud ESP?"])
     cloud -->|"Yes"| b["Case 2: send through<br/>a cloud ESP"]
     cloud -->|"No"| c["Case 3: send through<br/>own systems"]
@@ -49,7 +50,7 @@ The bounce diagrams show Postfix. Sendmail sends its bounces without a signature
 
 ## Case 1: receive mail
 
-The operator checks mail from the Internet. It then goes to the operator's own mailboxes or to another mail system. The signer milter signs only the hard bounces.
+The operator checks mail from the Internet. It then goes to the operator's own mailboxes, to another mail system, or to the subscribers of a mailing list. The signer milter signs the hard bounces and the mail of the operator's own mailing lists.
 
 ### Deliver to own mailboxes
 
@@ -136,9 +137,7 @@ sequenceDiagram
 
 SPF normally fails at the next hop, which sees the IP address of the last MTA. DMARC then depends on the DKIM signature of the sender, which passes only when nothing that it covers has changed.
 
-A DKIM signature of the operator would have little effect. The From field still names `sender.test`, so a signature for `company.test` isn't aligned and doesn't count for DMARC.
-
-MAIL FROM stays `alice@sender.test`. Mailing list software is different, because it has to change MAIL FROM to an address of the list ([RFC 5321 §3.9](https://www.rfc-editor.org/rfc/rfc5321#section-3.9)). The hard bounce then goes to the list. The two milters do the same as for other mail.
+MAIL FROM stays `alice@sender.test`. A DKIM signature of the operator would have little effect. The From field still names `sender.test`, so a signature for `company.test` isn't aligned and doesn't count for DMARC.
 
 #### Hard bounce of forwarding
 
@@ -153,6 +152,62 @@ sequenceDiagram
     Note over L: The MTA writes the bounce,<br/>the signer milter signs it
     L->>O: MAIL FROM empty<br/>RCPT TO alice@sender.test<br/>DKIM d=company.test
 ```
+
+### Distribute through a mailing list
+
+The operator runs the mailing list software itself. It takes a message for the address of the list and sends it on to the subscribers.
+
+```mermaid
+flowchart LR
+    sender["Outside sender<br/>alice@sender.test"] --> first["First MTA,<br/>verifier milter"]
+    first --> list["Mailing list software,<br/>list@company.test"]
+    list --> last["Last MTA,<br/>signer milter"]
+    last --> next["Next hop, mailbox of<br/>carol@other.test"]
+    next -.->|"5xx"| last
+    last -.->|"hard bounce"| list
+```
+
+#### Normal path of a mailing list
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant S as Outside sender
+    participant F as First MTA,<br/>verifier milter
+    participant M as Mailing list<br/>software
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    S->>F: MAIL FROM alice@sender.test<br/>RCPT TO list@company.test<br/>DKIM d=sender.test
+    Note over F: Checks SPF, DKIM and DMARC,<br/>acts on the results, adds<br/>Authentication-Results
+    F->>M: same envelope
+    Note over M: Changes MAIL FROM and the<br/>recipient, can change<br/>the message
+    M->>L: MAIL FROM list-bounces@company.test<br/>RCPT TO carol@other.test
+    Note over L: Adds a DKIM signature
+    L->>N: MAIL FROM list-bounces@company.test<br/>RCPT TO carol@other.test<br/>DKIM d=sender.test<br/>DKIM d=company.test
+    Note over N: SPF and DKIM pass<br/>for company.test
+```
+
+Mailing list software has to change MAIL FROM to an address of the list ([RFC 5321 §3.9](https://www.rfc-editor.org/rfc/rfc5321#section-3.9)). It should also sign every message that it distributes, because the list is responsible for its changes and builds its own reputation with the signature ([RFC 6377 §5.8](https://www.rfc-editor.org/rfc/rfc6377#section-5.8)). When the software can't sign, the MTA behind it can do that ([RFC 6377 §4.4](https://www.rfc-editor.org/rfc/rfc6377#section-4.4)), and this is the task of the signer milter here.
+
+DMARC passes at the next hop when the software also writes an address of the list into the From field ([RFC 7960 §4.1.3.1](https://www.rfc-editor.org/rfc/rfc7960#section-4.1.3.1)). When the From field still names `sender.test`, DMARC depends on the DKIM signature of the sender, as for other forwarded mail.
+
+SPF and the new DKIM signature also pass for a message with a forged From field of the operator's domain, such as `ceo@company.test`. The first MTA or the list software has to refuse such a message.
+
+#### Hard bounce of a mailing list
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant O as Mailing list<br/>software
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    L->>N: MAIL FROM list-bounces@company.test<br/>RCPT TO carol@other.test
+    N-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>O: MAIL FROM empty<br/>RCPT TO list-bounces@company.test<br/>DKIM d=company.test
+```
+
+The bounce goes to the list software, which can then remove the subscriber. The outside sender doesn't hear of it.
 
 ## Case 2: send through a cloud ESP
 
@@ -278,7 +333,7 @@ A bounce is a new message that the last MTA writes itself. The signer milter tre
 
 | MTA | How its own bounces reach the signer milter |
 |---|---|
-| Postfix | Through `non_smtpd_milters`, with `internal_mail_filter_classes = bounce`. Mail that arrives over SMTP goes through `smtpd_milters`, so case 1 needs the signer milter only in `non_smtpd_milters` |
+| Postfix | Through `non_smtpd_milters`, with `internal_mail_filter_classes = bounce`. Mail that arrives over SMTP goes through `smtpd_milters`, so in case 1 only mailing lists need the signer milter there |
 | Sendmail | They don't. Sendmail calls milters only for mail that it receives over SMTP, so its bounces leave without a signature |
 
 The signer milter never refuses a bounce, because the bounce is the only notice of the failure.
