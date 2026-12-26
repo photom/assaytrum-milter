@@ -14,13 +14,14 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Term | Meaning | Defined in |
 |---|---|---|
 | Milter | A mail filter: a program that Postfix or Sendmail calls for each message over the milter protocol. It can accept, change or refuse the message. In these documents, "the milter" is assaytrum-milter | [milter protocol](https://github.com/photom/miltertrum/blob/main/docs/reference/milter-protocol.md) |
-| Role | What the milter does on one of its listeners: gateway milter or signer milter. One process can run both | [ROL-001](requirements.md#roles) |
-| Gateway milter | assaytrum-milter at the first MTA. It checks each message that comes from outside with SPF, DKIM, DKIM2 and DMARC, adds the results, and stores the messages that the signer milter can need later | [ROL-001, ROL-002](requirements.md#roles) |
+| Role | What the milter does on one of its listeners: verifier milter or signer milter. One process can run both | [ROL-001](requirements.md#roles) |
+| Verifier milter | assaytrum-milter at the first MTA. It checks each message that comes in with SPF, DKIM, DKIM2 and DMARC, adds the results, and stores what the signer milter can need later | [ROL-001, ROL-002](requirements.md#roles) |
 | Signer milter | assaytrum-milter at the last MTA. It signs each message that leaves with DKIM and DKIM2. In assaytrum, "signer" alone has another meaning: the part of a program that holds a key and signs with it | [ROL-001, ROL-003](requirements.md#roles) |
 | Listener | An address and a port where the milter waits for connections from an MTA | [ROL-001](requirements.md#roles) |
 | Operator | The person or organization that runs the MTAs and the milter, and writes its configuration | |
 | MTA | The operator's Postfix or Sendmail, which calls the milter | [ENV-003](requirements.md#supported-environments) |
-| First MTA | The operator's MTA that takes mail from outside | [ROL-002](requirements.md#roles) |
+| Outgoing source | A system that may send mail in the name of some domains, such as a cloud ESP or an on-premises MTA. The operator lists each one with its domains | [OUT-001](requirements.md#outgoing-mail) |
+| First MTA | The operator's MTA that takes mail in, from the Internet and from the outgoing sources | [ROL-002](requirements.md#roles) |
 | Last MTA | The operator's MTA that sends mail out. Nothing changes a message after it | [ROL-003](requirements.md#roles) |
 | Next hop | The mail server that receives a message from the last MTA | [Constraints](constraints.md#added-header-fields-and-the-next-hop) |
 | End-of-message stage | The time after the MTA has passed the whole message, while it waits for the milter to answer. The milter adds header fields and gives its reply in this stage | [FAI-002](requirements.md#failures-and-time) |
@@ -29,30 +30,31 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 
 | Term | Meaning | Defined in |
 |---|---|---|
-| Original message, original | A message as the gateway milter received it, before a list or a filter changed it. Only X-Assaytrum-ID fields that it arrived with are removed | [ORG-002](requirements.md#original-messages) |
+| Original message, original | A message as the verifier milter received it, before a list or a filter changed it. Only X-Assaytrum-ID fields that it arrived with are removed | [ORG-002](requirements.md#original-messages) |
 | Topmost field | The first of several header fields with the same name. The milter adds its fields at the top, so the topmost one is the newest | [ORG-006](requirements.md#original-messages) |
+| Authorized message | A message that the signer milter may sign in the name of a domain, because it comes from an outgoing source of that domain | [OUT-002, OUT-003](requirements.md#outgoing-mail) |
 | Signing domain | The domain in whose name the signer milter signs a message. For DKIM2 it follows from the MAIL FROM address, and for DKIM from the From field | [SIG-003, SIG-004](requirements.md#signing) |
-| First signature | The first DKIM2 signature of a message, with `i=1`. The signer milter adds it to a message that has no DKIM2 fields | [ORG-001](requirements.md#original-messages), [SIG-006](requirements.md#signing) |
+| First signature | The first DKIM2 signature of a message, with `i=1`. The signer milter adds it to an authorized message that has no DKIM2 signature | [SIG-006, SIG-015](requirements.md#signing) |
 
 ## Records and the store
 
 | Term | Meaning | Defined in |
 |---|---|---|
-| Record | What the gateway milter stores for one message: the original, the record ID, the time, the DKIM2 result and the version of the format. A line of the log is called an entry, not a record | [ORG-002](requirements.md#original-messages) |
-| Store | The place for the records: a directory or S3-compatible storage. The gateway milter writes to it, and the signer milter reads from it | [STO-001](requirements.md#stores) |
+| Record | What the verifier milter stores for one message: the record ID, the time, the results, the domains for which the message is authorized and, when DKIM2 gave PASS, the original. A line of the log is called an entry, not a record | [ORG-002](requirements.md#original-messages) |
+| Store | The place for the records: a directory or S3-compatible storage. The verifier milter writes to it, and the signer milter reads from it | [STO-001](requirements.md#stores) |
 | S3-compatible storage | Storage with the same API as Amazon S3. It keeps each record as one object in a bucket | [STO-003](requirements.md#stores) |
 | Record ID | The name of a record. It has three parts: the MTA-ID, the queue ID and 26 random characters, which make it unique and impossible to guess | [ORG-003](requirements.md#original-messages) |
 | MTA-ID | The part of a record ID that names the MTA. It keeps the messages of several MTAs apart | [ORG-004](requirements.md#original-messages), [LIM-020](requirements.md#limits) |
 | Queue ID | The ID that an MTA gives a message in its queue. An MTA can use the same one again later | [ORG-003](requirements.md#original-messages), [LIM-021](requirements.md#limits) |
-| X-Assaytrum-ID | The header field that carries the record ID from the gateway milter to the signer milter | [ORG-005, ORG-006](requirements.md#original-messages) |
+| X-Assaytrum-ID | The header field that carries the record ID from the verifier milter to the signer milter | [ORG-005, ORG-006](requirements.md#original-messages) |
 
 ## Results and actions
 
 | Term | Meaning | Defined in |
 |---|---|---|
-| Result | What a check says about a message, such as SPF `pass` or DKIM2 FAIL. SPF, DKIM and DMARC write their results in small letters, and DKIM2 in capitals | [VFY-003](requirements.md#checking-incoming-mail) |
+| Result | What a check says about a message, such as SPF `pass` or DKIM2 FAIL. SPF, DKIM and DMARC write their results in small letters, and DKIM2 in capitals | [VFY-003](requirements.md#checking-mail) |
 | Outcome | A result for which the operator can set an action | [ACT-001](requirements.md#acting-on-the-results) |
-| Action | What the gateway milter does with a message after an outcome: accept, quarantine or reject | [ACT-002](requirements.md#acting-on-the-results) |
-| Effective policy | The DMARC policy by which the gateway milter picks the action. It is the published one, or one level below when the domain is in test mode | [ACT-008](requirements.md#acting-on-the-results) |
+| Action | What the verifier milter does with a message after an outcome: accept, quarantine or reject | [ACT-002](requirements.md#acting-on-the-results) |
+| Effective policy | The DMARC policy by which the verifier milter picks the action. It is the published one, or one level below when the domain is in test mode | [ACT-008](requirements.md#acting-on-the-results) |
 | Accept | Let the message go on to its recipients, with the results in the Authentication-Results field | [ACT-003](requirements.md#acting-on-the-results) |
 | Temporary error | A check that couldn't finish, for example because DNS didn't answer. SPF and DMARC call it `temperror`, and DKIM2 calls it TEMPERROR. It is neither a pass nor a fail | [ACT-004, ACT-007](requirements.md#acting-on-the-results) |
