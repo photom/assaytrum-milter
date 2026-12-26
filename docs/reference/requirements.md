@@ -110,13 +110,14 @@ Out of scope:
 
 | ID | Requirement |
 |---|---|
-| ACT-001 | The operator sets an action for each of these outcomes: SPF `fail`, DKIM2 FAIL, DKIM2 PERMERROR, and DMARC `fail` under `p=quarantine` and under `p=reject`. |
+| ACT-001 | The operator sets an action for each of these outcomes: SPF `fail`, DKIM2 FAIL, DKIM2 PERMERROR, and DMARC `fail` under the effective policy `quarantine` and under the effective policy `reject` (ACT-008). |
 | ACT-002 | The actions are to accept the message, to quarantine it in the MTA, and to reject it with 550 and an enhanced status code 5.7.x (draft-12 §13.3, RFC 7372). |
 | ACT-003 | The default action is to accept the message and to add the results. RFC 9989 §5.4 says that receivers SHOULD NOT reject a message solely because of `p=reject`. |
-| ACT-004 | On DKIM2 TEMPERROR, the gateway milter defers the message with 451 4.7.5 (draft-12 §13.2 and §13.3), also when the operator accepts a DKIM2 FAIL. When the sending server tries again, the message can still pass and get a record (ORG-001). |
+| ACT-004 | On DKIM2 TEMPERROR, the gateway milter defers the message with 451 4.7.5 (draft-12 §13.2 and §13.3), because it can still pass and get a record when the sending server tries again. The operator can choose to accept the message instead: when the DNS of a signing domain stays broken, the sending server gives up and returns the message, even if the operator accepts a DKIM2 FAIL. A message accepted this way gets no record, and Authentication-Results says `temperror`. |
 | ACT-005 | LOCALPASS never counts as a pass. The gateway milter refuses the message unless the operator trusts the signing domain of every null body recipe that the result names. |
-| ACT-006 | The log names the outcome, the published policy and the action, also when the action is to accept the message. |
-| ACT-007 | On DMARC `temperror`, the gateway milter defers the message with 451 4.4.3 when it would quarantine or reject a DMARC `fail` under the policy that the result names. When the result names no policy, it defers the message if it would quarantine or reject a `fail` under `p=quarantine` or `p=reject`. Otherwise it accepts the message and records `temperror` in Authentication-Results. It never reports `temperror` as a pass. RFC 9989 §4.10.1 allows both. |
+| ACT-006 | The log names the outcome, the published policy, the test mode and the action, also when the action is to accept the message. |
+| ACT-007 | On DMARC `temperror`, the gateway milter defers the message with 451 4.4.3 when it would quarantine or reject a `fail` under the same effective policy (ACT-008). When the policy isn't known, because the policy tag is undetermined or the record couldn't be read, it defers the message if the operator has set an action other than to accept for either policy. Otherwise it accepts the message and records `temperror` in Authentication-Results. It never reports `temperror` as a pass. RFC 9989 §4.10.1 allows both. |
+| ACT-008 | The effective policy decides the action for DMARC `fail` and `temperror`. It is the published value of the policy tag that applied (`p`, `sp` or `np`). In test mode it is one level below: `quarantine` for `reject`, and `none` for `quarantine`. The test mode is `t=y` (RFC 9989 §4.7) or, in RFC 7489 mode, `pct=0` (RFC 7489 §6.6.4). Under `none`, DMARC is no reason to quarantine, reject or defer a message, also when `none` comes from an invalid policy tag (RFC 9989 §4.10.1). |
 
 ### Original messages
 
