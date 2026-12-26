@@ -68,10 +68,10 @@ Out of scope:
 
 | ID | What | Supported |
 |---|---|---|
-| ENV-001 | Operating systems | Debian 11 and later, Rocky Linux 8 and later. CI runs the program on Debian 11, 12 and 13 and on Rocky Linux 8, 9 and 10 ([question 5](#open-questions)) |
+| ENV-001 | Operating systems | Debian 12 and later, Rocky Linux 8 and later. CI runs the program on Debian 12 and 13 and on Rocky Linux 8, 9 and 10 |
 | ENV-002 | Processors | x86-64 and AArch64 |
 | ENV-003 | MTAs | The newest stable release of Postfix and of Sendmail. Both have to offer version 6 of the milter protocol with `SMFIP_HDR_LEADSPC`. The MTA can run on another host and another operating system |
-| ENV-004 | Connection to the MTA | TCP over IPv4 and IPv6. rust-milter has no Unix domain sockets and no TLS |
+| ENV-004 | Connection to the MTA | TCP over IPv4 and IPv6. miltertrum has no Unix domain sockets and no TLS |
 | ENV-005 | Stores | A directory on a local or shared file system, and storage with an S3-compatible API |
 | ENV-006 | Specifications | RFC 7208, RFC 6376 with RFC 8301, RFC 8463 and RFC 8616, RFC 8601, RFC 9989 and RFC 7489. For DKIM2, draft-ietf-dkim-dkim2-spec-12, draft-ietf-dkim-dkim2-dns-04 and draft-gondwana-dkim2-authres-03 |
 | ENV-007 | Domains and addresses | ASCII domains, internationalized domains, and the UTF-8 addresses of SMTPUTF8 (RFC 6531) |
@@ -221,7 +221,7 @@ sequenceDiagram
 |---|---|
 | LOG-001 | For each message, the milter writes one record with the role, the MTA-ID, the queue ID, each result with its reason, the action and the time it took. |
 | LOG-002 | The log goes to the standard output, as text or as JSON. |
-| LOG-003 | The milter offers the metrics of rust-milter over OpenTelemetry. It adds counts of results, actions and signatures, and the time and failures of DNS and the store. |
+| LOG-003 | The milter offers the metrics of miltertrum over OpenTelemetry. It adds counts of results, actions and signatures, and the time and failures of DNS and the store. |
 
 ### Packages
 
@@ -230,7 +230,7 @@ sequenceDiagram
 | PKG-001 | Each release has one program for each processor type. It is built for the C library of Rocky Linux 8 (glibc 2.28), the oldest of the supported systems, and runs on all of them. |
 | PKG-002 | The program uses no OpenSSL of the system, since the supported systems have different versions of it. |
 | PKG-003 | A release has a `.deb` and an `.rpm` package with a systemd unit. The unit works with systemd 239 (Rocky Linux 8). |
-| PKG-004 | The milter depends on an exact version of assaytrum, because the DKIM2 part of its API can change in any release. |
+| PKG-004 | The milter depends on exact versions of assaytrum and miltertrum from crates.io. The DKIM2 part of assaytrum's API can change in any release, and miltertrum starts with alpha versions. |
 
 ### Quality
 
@@ -262,7 +262,7 @@ These are settings with a default and a range. A value outside the range is an e
 | LIM-011 | `added_field_size`, bytes of one added field | 60,000 | 4,096 to 1,048,576 | The signer leaves the field out and goes on as in SIG-008. The [constraints](constraints.md#added-header-fields-and-the-next-hop) say why |
 | LIM-012 | Signing domains | The operator sets them | 1 to 100,000 | An error at the start |
 | LIM-013 | Keys of one signing domain | The operator sets them | 1 to 16 | An error at the start |
-| LIM-014 | `max_connections` | 10,000 | 1 to 1,000,000 | rust-milter closes the new connection |
+| LIM-014 | `max_connections` | 10,000 | 1 to 1,000,000 | miltertrum closes the new connection |
 
 These sizes are fixed:
 
@@ -297,7 +297,5 @@ Each question has a recommendation, and the requirements above follow it.
 | 2 | Does the stored copy hold the X-Assaytrum-ID field? | No. The record keeps the ID next to the message, so the message stays as it arrived (ORG-002) | Add the field to the stored message. DKIM2 ignores it, so signing works the same |
 | 3 | What does the signer do with a forwarded message that it can't sign with DKIM2? | Sign with DKIM and send it on (SIG-008). A receiver that checks DKIM2 gets FAIL and may refuse it | Refuse it with 550, so the sender hears of it |
 | 4 | Does the gateway act on DMARC from the start? | No, it only reports until the operator sets an action (ACT-003) | Reject on `p=reject` and quarantine on `p=quarantine` by default |
-| 5 | Does Debian 11 stay on the list? Its long-term support ended in August 2026 | Yes, as long as its container image and packages can be downloaded | Start at Debian 12 |
 | 6 | What happens to a transaction with a hidden recipient? | No DKIM2 signature, and a warning in the log (SIG-007) | Defer the second and later recipients with 452, so that the MTA in front sends them one by one, later |
 | 7 | Does the signer rewrite MAIL FROM for forwarded mail? | Not in the first version. The list or the MTA does it | Rewrite it in the signer, which also has to accept and forward the returned mail |
-| 8 | rust-milter isn't on crates.io. How does the milter depend on it? | On a fixed commit of its repository, until it is published | Publish rust-milter first |
