@@ -53,5 +53,6 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Result | What a check says about a message, such as SPF `pass` or DKIM2 FAIL. SPF, DKIM and DMARC write their results in small letters, and DKIM2 in capitals | [VFY-003](requirements.md#checking-incoming-mail) |
 | Outcome | A result for which the operator can set an action | [ACT-001](requirements.md#acting-on-the-results) |
 | Action | What the gateway milter does with a message after an outcome: accept, quarantine or reject | [ACT-002](requirements.md#acting-on-the-results) |
+| Effective policy | The DMARC policy by which the gateway milter picks the action. It is the published one, or one level below when the domain is in test mode | [ACT-008](requirements.md#acting-on-the-results) |
 | Accept | Let the message go on to its recipients, with the results in the Authentication-Results field | [ACT-003](requirements.md#acting-on-the-results) |
 | Temporary error | A check that couldn't finish, for example because DNS didn't answer. SPF and DMARC call it `temperror`, and DKIM2 calls it TEMPERROR. It is neither a pass nor a fail | [ACT-004, ACT-007](requirements.md#acting-on-the-results) |
