@@ -17,7 +17,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Role | What the milter does on one of its listeners: verifier milter or signer milter. One process can run both | [ROL-001](requirements.md#roles) |
 | Verifier milter | assaytrum-milter at the first MTA. It checks each message that comes in with SPF, DKIM, DKIM2 and DMARC, adds the results, and stores what the signer milter can need later | [ROL-001, ROL-002](requirements.md#roles) |
 | Signer milter | assaytrum-milter at the last MTA. It signs each message that leaves with DKIM and DKIM2. In assaytrum, "signer" alone has another meaning: the part of a program that holds a key and signs with it | [ROL-001, ROL-003](requirements.md#roles) |
-| Case | One of the four mail systems that the milter is made for, 1a, 1b, 2 and 3 | [Blueprint](../explanation/blueprint.md#four-cases) |
+| Case | One of the three kinds of mail systems that the milter is made for | [Blueprint](../explanation/blueprint.md#three-cases) |
 | Listener | An address and a port where the milter waits for connections from an MTA | [ROL-001](requirements.md#roles) |
 | Operator | The person or organization that runs the MTAs and the milter, and writes its configuration | |
 | MTA | The operator's Postfix or Sendmail, which calls the milter | [ENV-003](requirements.md#supported-environments) |
@@ -32,8 +32,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Term | Meaning | Defined in |
 |---|---|---|
 | Original message, original | A message as the verifier milter received it, before a list or a filter changed it. Only X-Assaytrum-ID fields that it arrived with are removed | [ORG-002](requirements.md#original-messages) |
-| Relay | To pass a received message on with MAIL FROM as it came in | [Case 1a](../explanation/blueprint.md#case-1a-receive-and-relay) |
-| Forward | To send a received message on with MAIL FROM rewritten to an address of the forwarding system | [Case 1b](../explanation/blueprint.md#case-1b-receive-store-and-forward) |
+| Forward | To send a received message on to another mail system, for the same recipient or a new one | [Case 1](../explanation/blueprint.md#case-1-receive-and-forward) |
 | Hard bounce, bounce | The message that an MTA writes to the MAIL FROM address when the next hop refuses a message with a 5xx reply | [Blueprint](../explanation/blueprint.md#two-paths) |
 | Topmost field | The first of several header fields with the same name. The milter adds its fields at the top, so the topmost one is the newest | [ORG-006](requirements.md#original-messages) |
 | Authorized message | A message that the signer milter may sign in the name of a domain, because it comes from an outgoing source of that domain | [OUT-002, OUT-003](requirements.md#outgoing-mail) |

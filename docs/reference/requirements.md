@@ -310,7 +310,7 @@ The operator can also set each of [assaytrum's limits](https://github.com/photom
 | List software can drop the X-Assaytrum-ID field, or write a new message, such as a digest | The signer milter finds no record (SIG-008), or signs the message as a new one |
 | A filter changes a message that a cloud ESP has signed with DKIM2, for example by adding a footer | DKIM2 signing stops (SIG-008), because the chain of custody would break (§7.1). Only the tag `nd=` in the signature of the cloud ESP could avoid this, and it needs an arrangement with the ESP (§12.3) |
 | A forwarded message has no DKIM2 signature, and no outgoing source sent it | It goes on without a signature of the operator (SIG-002). The DKIM signature of its sender still passes if nothing changed the message |
-| An alias or a mailing list keeps the MAIL FROM of the sender | The chain of custody breaks (§12.2), so DKIM2 signing stops (SIG-008) |
+| A forwarder keeps the MAIL FROM of the sender, as a plain alias does | The chain of custody breaks (§12.2), so DKIM2 signing stops (SIG-008) |
 | A list keeps the From field and changes the body of another domain's message | DKIM2 signing stops, because §11.2 asks for a new From field (SIG-008) |
 | A list sends to several recipients in one transaction | The message gets no DKIM2 signature (SIG-007), so SIG-013 asks for one recipient per transaction |
 | The signer milter sees one SMTP transaction at a time | It can't know that a list sends the same message to others, and needs the setting of SIG-006 |
