@@ -1,5 +1,5 @@
 # assaytrum-milter
 
-A DKIM/DKIM2 signer milter and an SPF, DKIM, DKIM2 and DMARC verifier milter, built on [assaytrum](https://github.com/photom/assaytrum) and [miltertrum](https://github.com/photom/miltertrum).
+A mail filter for Postfix and Sendmail, built on [assaytrum](https://github.com/photom/assaytrum) and [miltertrum](https://github.com/photom/miltertrum). As a gateway milter, it checks incoming mail with SPF, DKIM, DKIM2 and DMARC. As a signer milter, it signs outgoing mail with DKIM and DKIM2.
 
-[Requirements](docs/reference/requirements.md) lists what the milter does, the systems it supports and its limits. [Constraints](docs/reference/constraints.md) lists what the milter has to do because of assaytrum, the milter protocol and the mail servers around it.
+[Requirements](docs/reference/requirements.md) lists what the milter does, the systems it supports and its limits. [Constraints](docs/reference/constraints.md) lists what the milter has to do because of assaytrum, the milter protocol and the mail servers around it. The [glossary](docs/reference/glossary.md) explains the words that the documents use.
