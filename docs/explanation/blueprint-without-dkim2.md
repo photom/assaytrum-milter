@@ -1,0 +1,223 @@
+# Blueprint without DKIM2
+
+What assaytrum-milter does in three kinds of mail systems when the operator uses SPF, DKIM and DMARC. [Blueprint with DKIM2](blueprint-with-dkim2.md) shows how the same systems work when the operator uses DKIM2 too. The [requirements](../reference/requirements.md) state the rules with an ID for each one, and the [glossary](../reference/glossary.md) explains the milter's own words.
+
+## Contents
+
+- [Three cases](#three-cases)
+- [Two paths](#two-paths)
+- [Case 1: receive and forward](#case-1-receive-and-forward)
+- [Case 2: send through a cloud ESP](#case-2-send-through-a-cloud-esp)
+- [Case 3: send from the operator's own systems](#case-3-send-from-the-operators-own-systems)
+- [Hard bounces and the signer milter](#hard-bounces-and-the-signer-milter)
+
+## Three cases
+
+| Case | Mail comes from | Mail goes to | Verifier milter | Signer milter | Store |
+|---|---|---|---|---|---|
+| 1 | The Internet | Another mail system | Yes | For bounces only | No |
+| 2 | The operator's users at a cloud email service provider (ESP) | The Internet | Yes | Yes | Results |
+| 3 | The operator's own systems | The Internet | No | Yes | No |
+
+Two questions decide the case:
+
+```mermaid
+flowchart TD
+    origin(["Where does the mail<br/>come from?"])
+    origin -->|"Outside sender"| a["Case 1:<br/>receive and forward"]
+    origin -->|"Operator's users<br/>or systems"| cloud(["Does it come through<br/>a cloud ESP?"])
+    cloud -->|"Yes"| b["Case 2: send through<br/>a cloud ESP"]
+    cloud -->|"No"| c["Case 3: send from<br/>own systems"]
+```
+
+Each last MTA belongs to one case. An MTA that forwards mail from outside (1) sends no mail of the operator's own users (2, 3). The signer milter relies on this, because in case 3 it signs what it gets.
+
+The examples use `company.test` for the operator, `sender.test` for an outside sender and `other.test` for an outside recipient. In the diagrams, "DKIM d=company.test" means a DKIM signature made in the name of `company.test`.
+
+## Two paths
+
+A message takes one of two paths when the last MTA hands it to the next hop.
+
+- Normal: the next hop accepts the message.
+- Hard bounce: the next hop refuses it with a 5xx reply. The last MTA then writes a new message, the bounce, and sends it to the MAIL FROM address of the refused one. MAIL FROM of the bounce is empty.
+
+The verifier milter can also refuse a message with a 5xx reply at the first MTA. The sending system writes the bounce in that case, and assaytrum-milter has no part in it.
+
+The bounce diagrams show Postfix. Sendmail sends its bounces without a signature ([Hard bounces and the signer milter](#hard-bounces-and-the-signer-milter)).
+
+## Case 1: receive and forward
+
+The operator checks incoming mail and forwards it to another mail system. A filter or an alias between the two MTAs can change the message or its recipient.
+
+```mermaid
+flowchart LR
+    sender["Outside sender<br/>alice@sender.test"] --> first["First MTA,<br/>verifier milter"]
+    first --> between["Filter or alias"]
+    between --> last["Last MTA,<br/>signer milter"]
+    last --> next["Next hop, mailbox of<br/>bob@company.test"]
+    next -.->|"5xx"| last
+    last -.->|"hard bounce, signed<br/>for company.test"| sender
+```
+
+### Normal path
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant S as Outside sender
+    participant F as First MTA,<br/>verifier milter
+    participant B as Filter or alias
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    S->>F: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test<br/>DKIM d=sender.test
+    Note over F: Checks SPF, DKIM and DMARC,<br/>acts on the results, adds<br/>Authentication-Results
+    F->>B: same envelope
+    Note over B: Can change the message
+    B->>L: MAIL FROM alice@sender.test
+    Note over L: Adds nothing
+    L->>N: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test<br/>DKIM d=sender.test
+    Note over N: SPF fails, DKIM passes<br/>if nothing changed
+```
+
+SPF normally fails at the next hop, because the next hop sees the IP address of the last MTA. DMARC then depends on the DKIM signature of the sender, which passes only when nothing that it covers has changed.
+
+MAIL FROM stays `alice@sender.test`. Mailing list software is different, because it has to change MAIL FROM to an address of the list ([RFC 5321 §3.9](https://www.rfc-editor.org/rfc/rfc5321#section-3.9)). The hard bounce then goes to the list. The two milters do the same as for other mail.
+
+### Hard bounce
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant O as Outside sender
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    L->>N: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test
+    N-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>O: MAIL FROM empty<br/>RCPT TO alice@sender.test<br/>DKIM d=company.test
+```
+
+## Case 2: send through a cloud ESP
+
+The operator's users have their mailboxes at a cloud ESP such as Gmail or Microsoft 365. The ESP hands their outgoing mail to the operator's MTA, which sends it to the Internet.
+
+```mermaid
+flowchart LR
+    user["Cloud ESP, mailbox of<br/>alice@company.test"] --> first["First MTA,<br/>verifier milter"]
+    first --> filter["Filter"]
+    filter --> last["Last MTA,<br/>signer milter"]
+    last --> next["Next hop, mailbox of<br/>carol@other.test"]
+    first -->|"results"| store[("Store")]
+    store --> last
+    next -.->|"5xx"| last
+    last -.->|"hard bounce, signed<br/>for company.test"| user
+```
+
+### Normal path
+
+MAIL FROM is `alice@company.test` and RCPT TO is `carol@other.test` on the whole way.
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant E as Cloud ESP
+    participant F as First MTA,<br/>verifier milter
+    participant D as Store
+    participant C as Filter
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    E->>F: DKIM of the ESP
+    Note over F: Checks the message and finds<br/>that it comes from a user<br/>of the operator
+    F->>D: results, authorized<br/>for company.test
+    F->>C: message with X-Assaytrum-ID
+    C->>L: message, changed or not
+    D->>L: results
+    Note over L: Adds a DKIM signature
+    L->>N: DKIM of the ESP<br/>DKIM d=company.test
+    Note over N: DKIM passes<br/>for company.test
+```
+
+All customers of an ESP share its IP addresses, so the address alone doesn't show whether a message comes from the operator's own users. A signature of the ESP shows it when it passes and its signing domain is one that the operator listed. The record carries this finding to the signer milter.
+
+A message can have several DKIM signatures. The one of the ESP fails when the filter changed the message, and the one of the signer milter passes in any case.
+
+### Hard bounce
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant O as Cloud ESP
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    L->>N: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
+    N-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>O: MAIL FROM empty<br/>RCPT TO alice@company.test<br/>DKIM d=company.test
+```
+
+The bounce goes back to the user's mailbox at the ESP.
+
+## Case 3: send from the operator's own systems
+
+An on-premises mail server or an application sends mail through the last MTA. So does a program on the MTA host itself, for example with the report of a scheduled job or an automatic reply.
+
+```mermaid
+flowchart LR
+    own["On-premises mail server<br/>or application"] --> last["Last MTA,<br/>signer milter"]
+    program["Program on<br/>the MTA host"] --> last
+    last --> next["Next hop, mailbox of<br/>carol@other.test"]
+    next -.->|"5xx"| last
+    last -.->|"hard bounce"| own
+```
+
+### Normal path
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant O as On-premises mail<br/>server or application
+    participant P as Program on<br/>the MTA host
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    alt Over SMTP
+        O->>L: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
+    else With the sendmail command
+        P->>L: MAIL FROM report@company.test<br/>RCPT TO carol@other.test
+    end
+    Note over L: Adds a DKIM signature
+    L->>N: same envelope<br/>DKIM d=company.test
+    Note over N: DKIM passes<br/>for company.test
+```
+
+Nothing has to be checked or stored before the last MTA, so other MTAs in front of it don't need assaytrum-milter.
+
+A program writes its message and hands the finished text to the MTA. Postfix passes mail from the `sendmail` command to the milters in `non_smtpd_milters`. The `sendmail` command of Sendmail hands the mail to the local MTA over SMTP, so the usual milters get it.
+
+### Hard bounce
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant O as Mailbox of<br/>alice@company.test
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    L->>N: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
+    N-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>O: MAIL FROM empty<br/>RCPT TO alice@company.test<br/>DKIM d=company.test
+```
+
+The bounce goes to the operator's own user and stays inside. A refused message with an empty MAIL FROM, such as an automatic reply, gets no bounce.
+
+## Hard bounces and the signer milter
+
+A bounce is a new message that the last MTA writes itself. The signer milter treats it like the mail of case 3 in all cases, and signs it in the name of the domain in its From field. An MTA writes all its bounces with one From domain, in Postfix the one in `myorigin`.
+
+| MTA | How its own bounces reach the signer milter |
+|---|---|
+| Postfix | Through `non_smtpd_milters`, with `internal_mail_filter_classes = bounce`. Mail that arrives over SMTP goes through `smtpd_milters`, so case 1 needs the signer milter only in `non_smtpd_milters` |
+| Sendmail | They don't. Sendmail calls milters only for mail that it receives over SMTP, so its bounces leave without a signature |
+
+The signer milter never refuses a bounce, because the bounce is the only notice of the failure.
+
+Backscatter is out of scope for assaytrum-milter. It is a bounce that goes to someone who never sent the message, because a stranger forged MAIL FROM. The filter has to refuse such messages before they reach the last MTA. The filter also has to refuse forged bounces that come in from outside, and the signer milter doesn't look for them.
