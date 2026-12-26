@@ -13,11 +13,11 @@ What assaytrum-milter does in three kinds of mail systems when the operator uses
 
 ## Three cases
 
-| Case | Mail comes from | Mail goes to | Verifier milter | Signer milter | Store |
-|---|---|---|---|---|---|
-| 1 | The Internet | The operator's own mailboxes, on-premises or in the cloud, or another mail system | Yes | For bounces and for the operator's own mailing lists | No |
-| 2 | The operator's users at a cloud email service provider (ESP) | The Internet | Yes | Yes | Results |
-| 3 | The operator's users with a mail program (MUA), and the operator's own systems | The Internet | No | Yes | No |
+| Case | Mail comes from | Mail goes to | Verifier milter | Signer milter |
+|---|---|---|---|---|
+| 1 | The Internet | The operator's own mailboxes, on-premises or in the cloud, or another mail system | Yes | For bounces and for the operator's own mailing lists |
+| 2 | The operator's users at a cloud email service provider (ESP) | The Internet | Yes | Yes |
+| 3 | The operator's users with a mail program (MUA), and the operator's own systems | The Internet | No | Yes |
 
 Two questions decide the case:
 
@@ -219,8 +219,6 @@ flowchart LR
     first --> filter["Filter"]
     filter --> last["Last MTA,<br/>signer milter"]
     last --> next["Next hop, mailbox of<br/>carol@other.test"]
-    first -->|"results"| store[("Store")]
-    store --> last
     next -.->|"5xx"| last
     last -.->|"hard bounce, signed<br/>for company.test"| user
 ```
@@ -234,22 +232,27 @@ MAIL FROM is `alice@company.test` and RCPT TO is `carol@other.test` on the whole
 sequenceDiagram
     participant E as Cloud ESP
     participant F as First MTA,<br/>verifier milter
-    participant D as Store
     participant C as Filter
     participant L as Last MTA,<br/>signer milter
     participant N as Next hop
     E->>F: DKIM of the ESP
-    Note over F: Checks the message and finds<br/>that it comes from a user<br/>of the operator
-    F->>D: results, authorized<br/>for company.test
-    F->>C: message with X-Assaytrum-ID
+    Note over F: Checks SPF, DKIM and DMARC,<br/>adds Authentication-Results
+    F->>C: message with<br/>Authentication-Results
     C->>L: message, changed or not
-    D->>L: results
-    Note over L: Adds a DKIM signature
+    Note over L: Reads that the DKIM of<br/>the ESP passed, adds<br/>a DKIM signature
     L->>N: DKIM of the ESP<br/>DKIM d=company.test
     Note over N: DKIM passes<br/>for company.test
 ```
 
-All customers of an ESP share its IP addresses, so the address alone doesn't show whether a message comes from the operator's own users. A signature of the ESP shows it when it passes and its signing domain is one that the operator listed. The record carries this finding to the signer milter.
+All customers of an ESP share its IP addresses, so the address alone doesn't show whether a message comes from the operator's own users. A DKIM signature of the ESP shows it when it passes and its signing domain is one that the operator listed. The verifier milter checks this signature before the filter can break it, and writes the result into an Authentication-Results field, such as `dkim=pass header.d=company.test`. The signer milter reads the field and signs the message when it has `dkim=pass` for a listed domain.
+
+Anyone can write such a field ([RFC 8601 §7.1](https://www.rfc-editor.org/rfc/rfc8601#section-7.1)), so the signer milter can rely on it only under these conditions:
+
+- The verifier milter deletes the fields that arrive with the operator's own authserv-id, the name at the start of the field ([What the milter does](../reference/constraints.md#what-the-milter-does)).
+- Mail reaches the last MTA only through the first MTA.
+- The operator tells the signer milter which authserv-id to trust ([RFC 8601 §4.1](https://www.rfc-editor.org/rfc/rfc8601#section-4.1)).
+
+The filter has to keep the field. Without it, the message leaves without a signature of the operator.
 
 A message can have several DKIM signatures. The one of the ESP fails when the filter changed the message, and the one of the signer milter passes in any case.
 
@@ -307,7 +310,7 @@ sequenceDiagram
 
 The signer milter signs what the last MTA accepts. The MTA therefore decides who may send, and with which addresses.
 
-Nothing has to be checked or stored before the last MTA, so other MTAs in front of it don't need assaytrum-milter.
+Nothing has to be checked before the last MTA, so other MTAs in front of it don't need assaytrum-milter.
 
 A program on the MTA host writes its message and hands the finished text to the MTA. Postfix passes mail from the `sendmail` command to the milters in `non_smtpd_milters`. The `sendmail` command of Sendmail hands the mail to the local MTA over SMTP, so the usual milters get it.
 
