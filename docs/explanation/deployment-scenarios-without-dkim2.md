@@ -60,7 +60,7 @@ flowchart LR
     sender["Outside sender<br/>alice@sender.test"] --> first["First MTA,<br/>verifier milter"]
     first --> filter["Filter"]
     filter --> last["Last MTA,<br/>signer milter"]
-    last --> box["Own mailbox, on-premises<br/>or cloud, bob@company.test"]
+    last --> box["Own mailbox of<br/>bob@company.test,<br/>on-premises or cloud"]
     box -.->|"5xx"| last
     last -.->|"hard bounce, signed<br/>for company.test"| sender
 ```
