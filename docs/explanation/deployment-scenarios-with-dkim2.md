@@ -739,7 +739,7 @@ sequenceDiagram
     Note over N: DKIM2 LOCALPASS
 ```
 
-The null recipe rules out PASS (§14.1), and §12 then allows the next signature only when an arrangement covers the message. The operator's own null recipe counts as one, because it describes a change of the operator's own filter. The verifier milter therefore stores the message when every null recipe comes from the operator's own domains and nothing else is wrong.
+The null recipe rules out PASS (§14.1), and §12 then allows the next signature only when an arrangement covers the message. This document counts the operator's own null recipe as one, because it describes a change of the operator's own filter ([What the draft leaves open](#what-the-draft-leaves-open)). The verifier milter therefore stores the message when every null recipe comes from the operator's own domains and nothing else is wrong.
 
 The best result at the next hop is LOCALPASS. Another mail system may refuse the message, as in 1.5.
 
@@ -882,13 +882,14 @@ A bounce gets its first DKIM2 signature in the name of the domain in its From fi
 
 ## What the draft leaves open
 
-A later version of the draft can change the scenarios with `nd=`, because draft-12 doesn't settle these questions:
+Draft-12 doesn't settle these questions, so a later version of the draft can change the scenarios:
 
 | Question | Scenarios | Assumption in this document |
 |---|---|---|
 | May MAIL FROM stay the address of the outside sender when the highest signature has `nd=`? | 1.3, 1.4 | Yes |
-| Does an ESP that only delivers to a mailbox have to add the signature that `nd=` asks for? | 1.3, 1.4 | No. It accepts the message without one because of the arrangement |
+| Does an ESP that only delivers to a mailbox have to add the signature that `nd=` asks for? | 1.3, 1.4 | No, it accepts the message without one because of the arrangement. §12.3 says that the system MUST add it, but not when. This document reads it as "when the system sends the message on", because `mf=` and `rt=` hold the values of the next transmission (§12.2) |
 | May `nd=` name the domain that is in `d=` of the same signature? | 2.2 | Yes |
 | How does a bounce report a message whose highest signature has `nd=`? | 1.13, 2.7 | The MTA writes the bounce like any other |
+| Does the operator's own null recipe count as an arrangement that allows the next signature? | 2.5 | Yes. §12 asks for an arrangement, but doesn't say whether the operator needs one for a change of its own systems |
 
-[assaytrum#571](https://github.com/photom/assaytrum/issues/571) quotes the draft on the first three questions, and [assaytrum#570](https://github.com/photom/assaytrum/issues/570) on the last one.
+[assaytrum#571](https://github.com/photom/assaytrum/issues/571) quotes the draft on the first three questions, and [assaytrum#570](https://github.com/photom/assaytrum/issues/570) on the fourth.
