@@ -18,7 +18,7 @@ A DKIM2 signature names MAIL FROM and RCPT TO, and the next hop compares them wi
 
 | | Without DKIM2 | With DKIM2 |
 |---|---|---|
-| Received mail after a filter changed it (case 1) | The DKIM signature of the sender fails | DKIM2 can pass, because the signer milter describes the change |
+| Received mail after a filter changed it (case 1) | The DKIM signature of the sender fails | The next hop can still check the DKIM2 signature of the sender, because the signer milter describes the change |
 | Signer milter for mail to the operator's cloud mailboxes (case 1) | Adds nothing | Adds the next DKIM2 signature to a message that a filter changed |
 | MAIL FROM of a forward to another mail system (case 1) | Stays as it is | Rewritten to the operator's domain, except when it is empty |
 | Signer milter for this forward | Adds nothing | Adds a DKIM signature and the next DKIM2 signature |
@@ -49,8 +49,8 @@ These are the normal paths:
 |---|---|---|---|---|---|---|
 | [1.1](#11-deliver-to-an-on-premises-mailbox) On-premises mailbox | The Internet | The operator's on-premises mailbox | Yes | Adds nothing | No | Not checked |
 | [1.2](#12-deliver-to-a-cloud-mailbox-without-a-change) Cloud mailbox, no change | The Internet | The operator's cloud mailbox | Yes | Adds nothing | Yes | PASS |
-| [1.3](#13-deliver-to-a-cloud-mailbox-with-a-changed-header) Cloud mailbox, changed header | The Internet | The operator's cloud mailbox | Yes | The next DKIM2 signature with `nd=` and a header recipe | Yes | PASS after the signature of the ESP |
-| [1.4](#14-deliver-to-a-cloud-mailbox-with-a-changed-body) Cloud mailbox, changed body | The Internet | The operator's cloud mailbox | Yes | The next DKIM2 signature with `nd=` and a null recipe | Yes | LOCALPASS after the signature of the ESP |
+| [1.3](#13-deliver-to-a-cloud-mailbox-with-a-changed-header) Cloud mailbox, changed header | The Internet | The operator's cloud mailbox | Yes | The next DKIM2 signature with `nd=` and a header recipe | Yes | FAIL, accepted by arrangement |
+| [1.4](#14-deliver-to-a-cloud-mailbox-with-a-changed-body) Cloud mailbox, changed body | The Internet | The operator's cloud mailbox | Yes | The next DKIM2 signature with `nd=` and a null recipe | Yes | FAIL, accepted by arrangement |
 | [1.5](#15-forward-with-an-alias) Alias | The Internet | Another mail system | Yes | DKIM and the next DKIM2 signature | Yes | PASS |
 | [1.6](#16-distribute-with-a-changed-subject) Mailing list, changed Subject field | The Internet | The subscribers of the operator's own mailing list | Yes | DKIM and the next DKIM2 signature, with a header recipe | Yes | PASS |
 | [1.7](#17-distribute-with-a-footer) Mailing list, footer | The Internet | The subscribers of the operator's own mailing list | Yes | DKIM and the next DKIM2 signature, with a header and a body recipe | Yes | PASS |
@@ -118,7 +118,7 @@ The tag `nd=` in a DKIM2 signature names the domain that has to add the next sig
 
 When the filter changes a message for a cloud mailbox, the signer milter signs it with `nd=`. MAIL FROM can then stay, because the signing domain `company.test` only has to match the recipient `bob@company.test` in the signature of the sender (§7.1). The operator and the ESP agree on these points:
 
-- The ESP signs in the name of one domain, `mailbox.test` in the examples. The signer milter writes this domain into `nd=`.
+- The ESP has one signing domain, `mailbox.test` in the examples, and the signer milter writes it into `nd=`. The ESP signs in this name only when it sends a message on (2.5).
 - The ESP takes messages with a missing signature from the operator's last MTA. If the filter changes bodies, the ESP also accepts null recipes for `company.test`, because `nd=` repairs only the chain of custody and a changed body still falls under §11.2.
 - SPF fails at the ESP, and DMARC depends on the DKIM signature of the sender, as [without DKIM2](deployment-scenarios-without-dkim2.md#normal-path-of-delivery). The ESP accepts the messages anyway.
 - When the ESP accepts a message and refuses it later, the two need their own way to report this (§13.2).
@@ -220,12 +220,12 @@ sequenceDiagram
     D->>L: original
     Note over L: Finds the old Subject field,<br/>adds a header recipe and<br/>the next DKIM2 signature<br/>with nd=
     L->>Q: same envelope<br/>DKIM2 i=1 m=1 d=sender.test<br/>DKIM2 i=2 m=2 d=company.test<br/>nd=mailbox.test
-    Note over Q: Adds the next signature,<br/>then DKIM2 PASS
+    Note over Q: Accepts the message<br/>by arrangement
 ```
 
 The header recipe is in the second Message-Instance field and restores the old Subject field. With it, the ESP can check the signature of the sender. The From field can stay, because §11.2 asks for a new one only when the body changes.
 
-Until the ESP adds a signature for `mailbox.test`, the DKIM2 result is FAIL (§14.1), even when nothing else is wrong.
+The ESP puts the message into a mailbox and doesn't send it on. It can't add the signature that `nd=` asks for, because `rt=` holds the recipients of the next transmission (§12.2) and there is none. The DKIM2 result is therefore FAIL (§14.4), even when nothing else is wrong, and the ESP accepts the message because of the arrangement (§12.3).
 
 ### 1.4 Deliver to a cloud mailbox with a changed body
 
@@ -249,12 +249,12 @@ sequenceDiagram
     D->>L: original
     Note over L: Finds the changed body,<br/>adds a null recipe and<br/>the next DKIM2 signature<br/>with nd=
     L->>Q: same envelope<br/>DKIM2 i=1 m=1 d=sender.test<br/>DKIM2 i=2 m=2 d=company.test<br/>nd=mailbox.test
-    Note over Q: Adds the next signature,<br/>then DKIM2 LOCALPASS
+    Note over Q: Accepts the message<br/>by arrangement
 ```
 
 A changed body needs a new From field or a null recipe (§11.2). This filter leaves the From field alone, so the operator sets a null recipe for the signing domain ([SIG-009](../reference/requirements.md#signing)). It says that the old body can't be restored, and it also keeps the removed attachment out of the recipe.
 
-As in 1.3, the DKIM2 result is FAIL until the ESP adds its signature. After that, the best result with a null recipe is LOCALPASS (§14.1), and the ESP decides by its local policy whether it accepts the message. The draft gives a receiver that sends its mail through such a filter as an example (§13.1).
+As in 1.3, the ESP adds no signature and accepts the message because of the arrangement, which here covers the null recipe too. The draft gives a receiver that sends its mail through such a filter as an example (§13.1).
 
 Without the null recipe, the signer milter adds no DKIM2 signature, and the ESP gets FAIL.
 
@@ -877,7 +877,7 @@ A later version of the draft can change the scenarios with `nd=`, because draft-
 | Question | Scenarios | Assumption in this document |
 |---|---|---|
 | May MAIL FROM stay the address of the outside sender when the highest signature has `nd=`? | 1.3, 1.4 | Yes |
-| Does an ESP that only delivers to a mailbox have to add the signature that `nd=` asks for? | 1.3, 1.4 | It adds the signature, or it accepts the message without one because of the arrangement |
+| Does an ESP that only delivers to a mailbox have to add the signature that `nd=` asks for? | 1.3, 1.4 | No. It accepts the message without one because of the arrangement |
 | May `nd=` name the domain that is in `d=` of the same signature? | 2.2 | Yes |
 | How does a bounce report a message whose highest signature has `nd=`? | 1.13, 2.7 | The MTA writes the bounce like any other |
 
