@@ -33,7 +33,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Term | Meaning | Defined in |
 |---|---|---|
 | Original message, original | A message as the verifier milter received it, before a list or a filter changed it. Only X-Assaytrum-ID fields that it arrived with are removed | [ORG-002](requirements.md#original-messages) |
-| Forward | To send a received message on to another mail system, for the same recipient or a new one | Case 1 [without DKIM2](../explanation/deployment-scenarios-without-dkim2.md#forward-to-another-mail-system) and [with DKIM2](../explanation/deployment-scenarios-with-dkim2.md#12-forward-with-an-alias) |
+| Forward | To send a received message on to another mail system, for the same recipient or a new one | Case 1 [without DKIM2](../explanation/deployment-scenarios-without-dkim2.md#forward-to-another-mail-system) and [with DKIM2](../explanation/deployment-scenarios-with-dkim2.md#13-forward-with-an-alias) |
 | Hard bounce, bounce | The message that an MTA writes to the MAIL FROM address when the next hop refuses a message with a 5xx reply | [Deployment scenarios without DKIM2](../explanation/deployment-scenarios-without-dkim2.md#two-paths) |
 | Topmost field | The first of several header fields with the same name. The milter adds its fields at the top, so the topmost one is the newest | [ORG-006](requirements.md#original-messages) |
 | Authorized message | A message that the signer milter may sign in the name of a domain, because it comes from an outgoing source of that domain | [OUT-002, OUT-003](requirements.md#outgoing-mail) |

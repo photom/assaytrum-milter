@@ -1,14 +1,14 @@
 # Deployment scenarios with DKIM2
 
-What assaytrum-milter does when the operator uses DKIM2 in addition to SPF, DKIM and DMARC. The three cases, the two paths and the example domains are those of [Deployment scenarios without DKIM2](deployment-scenarios-without-dkim2.md). The one difference is that mail for cloud mailboxes belongs to case 3 here, because an ESP that supports DKIM2 checks it again. A section number such as §12.2 means [draft-ietf-dkim-dkim2-spec-12](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-spec-12).
+What assaytrum-milter does when the operator uses DKIM2 in addition to SPF, DKIM and DMARC. The three cases, the two paths and the example domains are those of [Deployment scenarios without DKIM2](deployment-scenarios-without-dkim2.md). A section number such as §12.2 means [draft-ietf-dkim-dkim2-spec-12](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-spec-12).
 
 ## Contents
 
 - [What DKIM2 changes](#what-dkim2-changes)
 - [All scenarios](#all-scenarios)
 - [Case 1: receive mail](#case-1-receive-mail)
-- [Case 2: send through the operator's own systems](#case-2-send-through-the-operators-own-systems)
-- [Case 3: exchange mail with a cloud ESP](#case-3-exchange-mail-with-a-cloud-esp)
+- [Case 2: send through a cloud ESP](#case-2-send-through-a-cloud-esp)
+- [Case 3: send through the operator's own systems](#case-3-send-through-the-operators-own-systems)
 - [Hard bounces and their signing domain](#hard-bounces-and-their-signing-domain)
 - [What the draft leaves open](#what-the-draft-leaves-open)
 
@@ -18,16 +18,16 @@ A DKIM2 signature names MAIL FROM and RCPT TO, and the next hop compares them wi
 
 | | Without DKIM2 | With DKIM2 |
 |---|---|---|
-| Received mail after a filter changed it | The DKIM signature of the sender fails | The next hop can still check the DKIM2 signature of the sender, because the signer milter describes the change |
+| Received mail after a filter changed it (case 1) | The DKIM signature of the sender fails | The next hop can still check the DKIM2 signature of the sender, because the signer milter describes the change |
+| Signer milter for mail to the operator's cloud mailboxes (case 1) | Adds nothing | Adds the next DKIM2 signature to a message that a filter changed |
 | MAIL FROM of a forward to another mail system (case 1) | Stays as it is | Rewritten to the operator's domain, except when it is empty |
 | Signer milter for this forward | Adds nothing | Adds a DKIM signature and the next DKIM2 signature |
 | SPF of this forward at the next hop | Normally fails | Passes after the rewrite, when the SPF record of the operator lists the last MTA |
 | Hard bounce of this forward | Goes to the outside sender | Goes to the operator |
 | Signer milter for the operator's own mailing lists (case 1) | Adds a DKIM signature | Adds a DKIM signature and the next DKIM2 signature |
-| Store | None | Holds the originals of received and forwarded mail (cases 1 and 3) |
-| Signer milter in case 2 | Adds a DKIM signature | Adds a DKIM signature and the first DKIM2 signature |
-| Signer milter for mail to the operator's cloud mailboxes (case 3) | Adds nothing | Adds the next DKIM2 signature to a message that a filter changed |
-| Signer milter for mail from the ESP (case 3) | Adds a DKIM signature | Adds a DKIM signature and the first DKIM2 signature, or the next one when the ESP forwards the mail |
+| Store | None | Holds the originals of received and forwarded mail (cases 1 and 2) |
+| Signer milter in case 2 | Adds a DKIM signature | Adds a DKIM signature and the first DKIM2 signature, or the next one when the ESP forwards the mail |
+| Signer milter in case 3 | Adds a DKIM signature | Adds a DKIM signature and the first DKIM2 signature |
 
 Mail for on-premises mailboxes takes the same way with and without DKIM2. Mail for cloud mailboxes also keeps its MAIL FROM address, so its hard bounces still go to the outside sender.
 
@@ -41,43 +41,43 @@ The diagrams show each DKIM2 signature with its main tags:
 
 ## All scenarios
 
-A scenario follows one message on one path. The columns for the two milters and the store say what the scenario needs. The signer milter has to run at each last MTA, because it also signs the bounces.
+A scenario follows one message on one path. The columns for the two milters and the store say what the scenario needs. The signer milter has to run at each last MTA, because it also signs the bounces. Scenarios that need an arrangement with the ESP have the last numbers of their case.
 
 These are the normal paths:
 
 | Scenario | Mail comes from | Mail goes to | Verifier milter | Signer milter | Store | DKIM2 at the next hop |
 |---|---|---|---|---|---|---|
 | [1.1](#11-deliver-to-an-on-premises-mailbox) On-premises mailbox | The Internet | The operator's on-premises mailbox | Yes | Adds nothing | No | Not checked |
-| [1.2](#12-forward-with-an-alias) Alias | The Internet | Another mail system | Yes | DKIM and the next DKIM2 signature | Yes | PASS |
-| [1.3](#13-distribute-with-a-changed-subject) Mailing list, changed Subject field | The Internet | The subscribers of the operator's own mailing list | Yes | DKIM and the next DKIM2 signature, with a header recipe | Yes | PASS |
-| [1.4](#14-distribute-with-a-footer) Mailing list, footer | The Internet | The subscribers of the operator's own mailing list | Yes | DKIM and the next DKIM2 signature, with a header and a body recipe | Yes | PASS |
-| [1.5](#15-forward-mail-without-dkim2) Sender without DKIM2 | The Internet | Another mail system | Yes | Adds nothing | No | NONE |
-| [1.6](#16-distribute-mail-without-dkim2) Mailing list, sender without DKIM2 | The Internet | The subscribers of the operator's own mailing list | Yes | DKIM, and the first DKIM2 signature when the From field names the list | No | PASS or NONE |
-| [1.7](#17-receive-mail-without-dkim2-pass) DKIM2 without PASS at the first MTA | The Internet | Another mail system | Yes | No DKIM2 signature | No | FAIL |
-| [1.8](#18-forward-mail-with-an-empty-mail-from) Empty MAIL FROM | The Internet | Another mail system | Yes | DKIM and the next DKIM2 signature | Yes | PASS, or LOCALPASS with a null recipe |
-| [2.1](#21-send-from-a-mail-program) Mail program | The operator's users with an MUA | The Internet | No | DKIM and the first DKIM2 signature | No | PASS |
-| [2.2](#22-send-from-a-mail-program-with-a-blind-copy) Mail program, blind copy | The operator's users with an MUA | The Internet | No | DKIM, and the first DKIM2 signature with one transaction for each recipient | No | PASS or NONE |
-| [2.3](#23-send-from-a-server-an-application-or-a-program) Server, application or program | The operator's own systems | The Internet | No | DKIM and the first DKIM2 signature | No | PASS |
-| [3.1](#31-deliver-to-a-cloud-mailbox-without-a-change) Cloud mailbox, no change | The Internet | The operator's cloud mailbox | Yes | Adds nothing | Yes | PASS |
-| [3.2](#32-deliver-to-a-cloud-mailbox-with-a-changed-header) Cloud mailbox, changed header | The Internet | The operator's cloud mailbox | Yes | The next DKIM2 signature with `nd=` and a header recipe | Yes | FAIL, accepted by arrangement |
-| [3.3](#33-deliver-to-a-cloud-mailbox-with-a-changed-body) Cloud mailbox, changed body | The Internet | The operator's cloud mailbox | Yes | The next DKIM2 signature with `nd=` and a null recipe | Yes | FAIL, accepted by arrangement |
-| [3.4](#34-send-mail-of-the-operators-users) Mail of the users | The operator's users at the ESP | The Internet | Yes | DKIM and the first DKIM2 signature | No | PASS |
-| [3.5](#35-send-mail-that-the-esp-forwards) Forward with `nd=` | The ESP, for an outside sender | The Internet | Yes | DKIM and the next DKIM2 signature | Yes | PASS, or LOCALPASS with a null recipe |
-| [3.6](#36-send-mail-that-the-esp-forwards-without-dkim2) Forward, sender without DKIM2 | The ESP, for an outside sender | The Internet | Yes | Adds nothing | No | NONE |
-| [3.7](#37-send-mail-that-the-esp-forwards-without-signing) Forward that the ESP didn't sign | The ESP, for an outside sender | The Internet | Yes | Adds nothing | No | FAIL |
-| [3.8](#38-forward-a-message-that-the-gateway-changed-before) Forward of a message that the gateway changed before | The ESP, for an outside sender | The Internet | Yes | DKIM and the next DKIM2 signature | Yes | LOCALPASS |
+| [1.2](#12-deliver-to-a-cloud-mailbox-without-a-change) Cloud mailbox, no change | The Internet | The operator's cloud mailbox | Yes | Adds nothing | Yes | PASS |
+| [1.3](#13-forward-with-an-alias) Alias | The Internet | Another mail system | Yes | DKIM and the next DKIM2 signature | Yes | PASS |
+| [1.4](#14-distribute-with-a-changed-subject) Mailing list, changed Subject field | The Internet | The subscribers of the operator's own mailing list | Yes | DKIM and the next DKIM2 signature, with a header recipe | Yes | PASS |
+| [1.5](#15-distribute-with-a-footer) Mailing list, footer | The Internet | The subscribers of the operator's own mailing list | Yes | DKIM and the next DKIM2 signature, with a header and a body recipe | Yes | PASS |
+| [1.6](#16-deliver-or-forward-mail-without-dkim2) Sender without DKIM2 | The Internet | The operator's cloud mailbox or another mail system | Yes | Adds nothing | No | NONE |
+| [1.7](#17-distribute-mail-without-dkim2) Mailing list, sender without DKIM2 | The Internet | The subscribers of the operator's own mailing list | Yes | DKIM, and the first DKIM2 signature when the From field names the list | No | PASS or NONE |
+| [1.8](#18-receive-mail-without-dkim2-pass) DKIM2 without PASS at the first MTA | The Internet | The operator's cloud mailbox or another mail system | Yes | No DKIM2 signature | No | FAIL |
+| [1.9](#19-deliver-or-forward-mail-with-an-empty-mail-from) Empty MAIL FROM | The Internet | The operator's cloud mailbox or another mail system | Yes | DKIM and the next DKIM2 signature, or nothing | Yes | PASS, or LOCALPASS with a null recipe |
+| [1.14](#114-deliver-to-a-cloud-mailbox-with-a-changed-header) Cloud mailbox, changed header | The Internet | The operator's cloud mailbox | Yes | The next DKIM2 signature with `nd=` and a header recipe | Yes | FAIL, accepted by arrangement |
+| [1.15](#115-deliver-to-a-cloud-mailbox-with-a-changed-body) Cloud mailbox, changed body | The Internet | The operator's cloud mailbox | Yes | The next DKIM2 signature with `nd=` and a null recipe | Yes | FAIL, accepted by arrangement |
+| [2.1](#21-send-mail-of-the-operators-users) Mail of the users | The operator's users at the ESP | The Internet | Yes | DKIM and the first DKIM2 signature | No | PASS |
+| [2.2](#22-send-mail-that-the-esp-forwards-without-dkim2) Forward, sender without DKIM2 | The ESP, for an outside sender | The Internet | Yes | Adds nothing | No | NONE |
+| [2.3](#23-send-mail-that-the-esp-forwards-without-signing) Forward that the ESP didn't sign | The ESP, for an outside sender | The Internet | Yes | Adds nothing | No | FAIL |
+| [2.6](#26-send-mail-that-the-esp-forwards-with-nd) Forward with `nd=` | The ESP, for an outside sender | The Internet | Yes | DKIM and the next DKIM2 signature | Yes | PASS, or LOCALPASS with a null recipe |
+| [2.7](#27-forward-a-message-that-the-gateway-changed-before) Forward of a message that the gateway changed before | The ESP, for an outside sender | The Internet | Yes | DKIM and the next DKIM2 signature | Yes | LOCALPASS |
+| [3.1](#31-send-from-a-mail-program) Mail program | The operator's users with an MUA | The Internet | No | DKIM and the first DKIM2 signature | No | PASS |
+| [3.2](#32-send-from-a-mail-program-with-a-blind-copy) Mail program, blind copy | The operator's users with an MUA | The Internet | No | DKIM, and the first DKIM2 signature with one transaction for each recipient | No | PASS or NONE |
+| [3.3](#33-send-from-a-server-an-application-or-a-program) Server, application or program | The operator's own systems | The Internet | No | DKIM and the first DKIM2 signature | No | PASS |
 
 And these are the hard bounces. The last column says whether the signing domain matches the recipient of the refused message, as §16.2 asks:
 
 | Scenario | Refused message | Mail comes from | Mail goes to | Verifier milter | Signer milter | Store | Match |
 |---|---|---|---|---|---|---|---|
-| [1.9](#19-hard-bounce-from-an-on-premises-mailbox) | 1.1 | The last MTA | The outside sender | No | DKIM and the first DKIM2 signature | No | Yes |
-| [1.10](#110-hard-bounce-of-a-forward) | 1.2, 1.5, 1.7 | The last MTA | The operator's mailbox | No | DKIM and the first DKIM2 signature | No | No |
-| [1.11](#111-hard-bounce-of-a-mailing-list) | 1.3, 1.4, 1.6 | The last MTA | The list software | No | DKIM and the first DKIM2 signature | No | No |
-| [2.4](#24-hard-bounce-to-the-operators-own-user) | 2.1 to 2.3 | The last MTA | The operator's own user | No | DKIM and the first DKIM2 signature | No | No |
-| [3.9](#39-hard-bounce-from-a-cloud-mailbox) | 3.1 to 3.3 | The last MTA | The outside sender | No | DKIM and the first DKIM2 signature | No | Yes after 3.1, [open](#what-the-draft-leaves-open) after 3.2 and 3.3 |
-| [3.10](#310-hard-bounce-of-the-users-mail) | 3.4 | The last MTA | The user's mailbox at the ESP | No | DKIM and the first DKIM2 signature | No | No |
-| [3.11](#311-hard-bounce-of-mail-that-the-esp-forwards) | 3.5 to 3.8 | The last MTA | The ESP | No | DKIM and the first DKIM2 signature | No | No |
+| [1.10](#110-hard-bounce-from-an-on-premises-mailbox) | 1.1 | The last MTA | The outside sender | No | DKIM and the first DKIM2 signature | No | Yes |
+| [1.11](#111-hard-bounce-from-a-cloud-mailbox) | 1.2, 1.6, 1.8, 1.14, 1.15 | The last MTA | The outside sender | No | DKIM and the first DKIM2 signature | No | Yes after 1.2, 1.6 and 1.8, [open](#what-the-draft-leaves-open) after 1.14 and 1.15 |
+| [1.12](#112-hard-bounce-of-a-forward) | 1.3, 1.6, 1.8 | The last MTA | The operator's mailbox | No | DKIM and the first DKIM2 signature | No | No |
+| [1.13](#113-hard-bounce-of-a-mailing-list) | 1.4, 1.5, 1.7 | The last MTA | The list software | No | DKIM and the first DKIM2 signature | No | No |
+| [2.4](#24-hard-bounce-of-the-users-mail) | 2.1 | The last MTA | The user's mailbox at the ESP | No | DKIM and the first DKIM2 signature | No | No |
+| [2.5](#25-hard-bounce-of-mail-that-the-esp-forwards) | 2.2, 2.3, 2.6, 2.7 | The last MTA | The ESP | No | DKIM and the first DKIM2 signature | No | No |
+| [3.4](#34-hard-bounce-to-the-operators-own-user) | 3.1 to 3.3 | The last MTA | The operator's own user | No | DKIM and the first DKIM2 signature | No | No |
 
 ## Case 1: receive mail
 
@@ -86,6 +86,7 @@ An on-premises mailbox server normally trusts the last MTA and doesn't check the
 | Mail goes to | MAIL FROM at the last MTA | Original in the store |
 |---|---|---|
 | The operator's on-premises mailboxes | The address of the sender | Not needed |
+| The operator's cloud mailboxes | The address of the sender | Needed |
 | Another mail system | Rewritten by the operator | Needed |
 | The operator's own mailing list | Written by the list software | Needed |
 
@@ -99,7 +100,9 @@ Postfix and Sendmail give a milter the MAIL FROM address as the client sent it. 
 
 The rewriting has a side effect: SPF then passes at the next hop for the operator's domain. A message from a stranger with a forged From field of this domain, such as `ceo@company.test`, would pass DMARC there. The first MTA has to refuse such messages, for example because the operator publishes the DMARC policy `p=reject` for the domain and the verifier milter follows it.
 
-An empty MAIL FROM stays empty ([1.8](#18-forward-mail-with-an-empty-mail-from)).
+An empty MAIL FROM stays empty ([1.9](#19-deliver-or-forward-mail-with-an-empty-mail-from)).
+
+MAIL FROM also stays for the operator's cloud mailboxes. No scenario here rewrites it for them, because that makes bounces complicated. The operator would get each bounce, and would have to remove its own changes and signatures before passing it on to the outside sender (§16.3). The operator and the ESP agree on [`nd=`](#agree-on-nd-with-the-esp) instead.
 
 ### Compare and sign
 
@@ -112,7 +115,7 @@ A changed message gets a second Message-Instance field with a recipe for the cha
 | Change | Recipe | From field |
 |---|---|---|
 | A header field | A header recipe, which restores the old field | Can stay |
-| The body and the From field | A header and a body recipe, which restore both | An address of the operator (1.4) |
+| The body and the From field | A header and a body recipe, which restore both | An address of the operator (1.5) |
 | Only the body | A null recipe, which says that the old body can't be restored. The operator sets it for the signing domain ([SIG-009](../reference/requirements.md#signing)) | Can stay |
 
 A changed body needs a new From field or a null recipe (§11.2). A filter that removes an attachment or rewrites links leaves the From field alone, so it needs the null recipe. A body recipe would put the removed attachment back into the message. The best result with a null recipe is LOCALPASS (§14.1).
@@ -150,7 +153,45 @@ sequenceDiagram
 
 No other mail system checks the message after the last MTA. It therefore needs no DKIM2 signature, and MAIL FROM can stay.
 
-### 1.2 Forward with an alias
+### 1.2 Deliver to a cloud mailbox without a change
+
+The mailboxes are at a cloud ESP such as Gmail or Microsoft 365. An ESP that supports DKIM2 checks the message again when it takes it from the last MTA. After a change by the filter, the operator and the ESP need an arrangement, as in 1.14 and 1.15.
+
+```mermaid
+flowchart LR
+    sender["Outside sender<br/>alice@sender.test"] --> first["First MTA,<br/>verifier milter"]
+    first --> filter["Filter"]
+    filter --> last["Last MTA,<br/>signer milter"]
+    last --> box["Cloud mailbox<br/>bob@company.test"]
+    first -->|"original"| store[("Store")]
+    store --> last
+    box -.->|"5xx"| last
+    last -.->|"hard bounce"| sender
+```
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant S as Outside sender
+    participant F as First MTA,<br/>verifier milter
+    participant D as Store
+    participant C as Filter
+    participant L as Last MTA,<br/>signer milter
+    participant Q as Cloud mailbox
+    S->>F: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test<br/>DKIM2 i=1 m=1 d=sender.test
+    Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC. DKIM2 PASS
+    F->>D: original
+    F->>C: message with X-Assaytrum-ID
+    C->>L: same envelope
+    D->>L: original
+    Note over L: Finds no change,<br/>adds nothing
+    L->>Q: same envelope<br/>DKIM2 i=1 m=1 d=sender.test
+    Note over Q: DKIM2 PASS
+```
+
+The signature of the sender still matches the message, MAIL FROM and RCPT TO, so it passes at the ESP by itself. Fields that the filter adds with a name such as `X-Spam-Score` don't count as a change, because DKIM2 ignores all `X-` fields (§4).
+
+### 1.3 Forward with an alias
 
 The alias `bob@company.test` leads to `carol@other.test`.
 
@@ -192,7 +233,7 @@ The second signature leads from `bob@company.test`, the recipient in the first o
 
 When the filter changes the message too, the signer milter adds a recipe for the change. Another mail system may refuse a message with a null recipe, because it has no arrangement with the operator (§13.1).
 
-### 1.3 Distribute with a changed Subject
+### 1.4 Distribute with a changed Subject
 
 The operator runs the mailing list software itself, as in the [scenario without DKIM2](deployment-scenarios-without-dkim2.md#distribute-through-a-mailing-list). It writes the name of the list in front of the Subject field.
 
@@ -233,9 +274,9 @@ The software, or an MTA behind it, uses one transaction for each subscriber ([SI
 
 The flag `exploded` says that the list sends copies of the message to more than one address (§12.5). The signer milter sees one copy at a time, so the operator tells it which MAIL FROM domains belong to lists ([SIG-006](../reference/requirements.md#signing)).
 
-DKIM2 passes with the From field of the sender, but DMARC can fail. The DKIM signature of the sender normally covers the Subject field, and SPF passes only for the domain of the list. A list address in the From field avoids this, as in 1.4.
+DKIM2 passes with the From field of the sender, but DMARC can fail. The DKIM signature of the sender normally covers the Subject field, and SPF passes only for the domain of the list. A list address in the From field avoids this, as in 1.5.
 
-### 1.4 Distribute with a footer
+### 1.5 Distribute with a footer
 
 The list software adds a footer to the text and writes an address of the list into the From field.
 
@@ -264,9 +305,9 @@ sequenceDiagram
 
 When the software adds a footer and keeps the From field of the sender, only a null recipe is possible.
 
-### 1.5 Forward mail without DKIM2
+### 1.6 Deliver or forward mail without DKIM2
 
-The sender doesn't use DKIM2.
+The sender doesn't use DKIM2. The next hop is a cloud mailbox or another mail system.
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -279,9 +320,12 @@ sequenceDiagram
     S->>F: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test<br/>DKIM d=sender.test
     Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC. DKIM2 NONE
     F->>A: message
-    Note over F,A: MAIL FROM is<br/>rewritten here
-    Note over A: Changes the recipient,<br/>can change the message
-    A->>L: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test
+    Note over A: Can change<br/>the message
+    alt Cloud mailbox
+        A->>L: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test
+    else Alias
+        A->>L: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test
+    end
     Note over L: Adds nothing
     L->>N: same envelope<br/>DKIM d=sender.test
     Note over N: DKIM2 NONE
@@ -289,7 +333,7 @@ sequenceDiagram
 
 The operator adds a first DKIM2 signature only to its own mail. A first signature for `company.test` would also not match the From field of the sender (§12.4). The next hop checks the message as without DKIM2.
 
-### 1.6 Distribute mail without DKIM2
+### 1.7 Distribute mail without DKIM2
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -317,7 +361,7 @@ sequenceDiagram
 
 With an address of the list in the From field, the message is the operator's own mail, and the chain of custody starts at the last MTA. With the From field of the sender, a first signature for `company.test` would give FAIL at the next hop (§12.4).
 
-### 1.7 Receive mail without DKIM2 PASS
+### 1.8 Receive mail without DKIM2 PASS
 
 The message has DKIM2 fields, but the result at the first MTA isn't PASS.
 
@@ -346,9 +390,9 @@ sequenceDiagram
 
 §12 also forbids a signature after LOCALPASS, unless an arrangement covers it. The verifier milter refuses such a message unless the operator trusts the domain that added the null recipe ([ACT-005](../reference/requirements.md#acting-on-the-results)).
 
-### 1.8 Forward mail with an empty MAIL FROM
+### 1.9 Deliver or forward mail with an empty MAIL FROM
 
-A bounce or another automatic message arrives from outside for `bob@company.test`. The address is an alias for `carol@other.test`.
+A bounce or another automatic message arrives from outside for `bob@company.test`. The address is a cloud mailbox, or an alias for `carol@other.test`.
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -363,19 +407,28 @@ sequenceDiagram
     Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC. DKIM2 PASS
     F->>D: original
     F->>A: message with X-Assaytrum-ID
-    Note over A: Changes the<br/>recipient
-    A->>L: MAIL FROM empty<br/>RCPT TO carol@other.test
-    D->>L: original
-    Note over L: Finds no change, adds a<br/>DKIM signature and the<br/>next DKIM2 signature
-    L->>N: MAIL FROM empty<br/>RCPT TO carol@other.test<br/>DKIM2 i=1 m=1 d=sender.test<br/>DKIM2 i=2 m=1 d=company.test
-    Note over N: DKIM2 PASS
+    alt Cloud mailbox
+        A->>L: same envelope
+        D->>L: original
+        Note over L: Finds no change,<br/>adds nothing
+        L->>N: same envelope<br/>DKIM2 i=1 m=1 d=sender.test
+        Note over N: DKIM2 PASS
+    else Alias
+        A->>L: MAIL FROM empty<br/>RCPT TO carol@other.test
+        D->>L: original
+        Note over L: Finds no change, adds a<br/>DKIM signature and the<br/>next DKIM2 signature
+        L->>N: MAIL FROM empty<br/>RCPT TO carol@other.test<br/>DKIM2 i=1 m=1 d=sender.test<br/>DKIM2 i=2 m=1 d=company.test
+        Note over N: DKIM2 PASS
+    end
 ```
 
 A system that forwards such a message should not write an address into the empty MAIL FROM ([RFC 5321 §4.5.5](https://www.rfc-editor.org/rfc/rfc5321#section-4.5.5)), so the operator doesn't rewrite it. The signer milter can still sign. When MAIL FROM is empty, the signing domain `company.test` has to match the recipient `bob@company.test` in the signature of the sender (§7.1).
 
+After a change by the filter, the message for the cloud mailbox gets the next DKIM2 signature too, with a recipe for the change. It needs no `nd=`, because the signing domain doesn't have to match an empty MAIL FROM (§10.8).
+
 When the next hop refuses the message, the last MTA sends no bounce, because MAIL FROM has no address (§16).
 
-### 1.9 Hard bounce from an on-premises mailbox
+### 1.10 Hard bounce from an on-premises mailbox
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -391,7 +444,23 @@ sequenceDiagram
 
 The refused message was sent to `company.test`, and the signature of the bounce is for the same domain. A sender that uses DKIM2 can therefore check that the bounce comes from the right system (§16.4).
 
-### 1.10 Hard bounce of a forward
+### 1.11 Hard bounce from a cloud mailbox
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant S as Outside sender
+    participant L as Last MTA,<br/>signer milter
+    participant Q as Cloud mailbox
+    L->>Q: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test
+    Q-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>S: MAIL FROM empty<br/>RCPT TO alice@sender.test<br/>DKIM2 i=1 m=1 d=company.test
+```
+
+The bounce goes to the outside sender, because MAIL FROM is still the sender's address. Its signing domain matches the recipient `bob@company.test`. After 1.14 and 1.15, however, the highest signature of the refused message has `nd=` and names no recipient, and the draft has no rule for this bounce ([What the draft leaves open](#what-the-draft-leaves-open)).
+
+### 1.12 Hard bounce of a forward
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -411,7 +480,7 @@ The draft allows a forwarder to pass the bounce on to the outside sender (§16.3
 
 The next hop can also accept the message and send a bounce later. That bounce arrives at the first MTA as new mail with an empty MAIL FROM, and the verifier milter checks it like other mail.
 
-### 1.11 Hard bounce of a mailing list
+### 1.13 Hard bounce of a mailing list
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -427,129 +496,13 @@ sequenceDiagram
 
 The bounce goes to the list software, as without DKIM2.
 
-## Case 2: send through the operator's own systems
-
-```mermaid
-flowchart LR
-    mua["Mail program (MUA) of<br/>alice@company.test"] --> last["Last MTA,<br/>signer milter"]
-    own["On-premises mail server<br/>or application"] --> last
-    program["Program on<br/>the MTA host"] --> last
-    last --> next["Next hop, mailbox of<br/>carol@other.test"]
-    next -.->|"5xx"| last
-    last -.->|"hard bounce"| mua
-```
-
-The chain of custody starts at the last MTA. Systems in front of it can change the message as they like, because no DKIM2 signature exists yet.
-
-### 2.1 Send from a mail program
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant U as MUA of alice
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    U->>L: SMTP AUTH as alice<br/>MAIL FROM alice@company.test<br/>RCPT TO carol@other.test<br/>RCPT TO dave@other.test
-    Note over L: Adds a DKIM signature and<br/>the first DKIM2 signature
-    L->>N: same envelope<br/>DKIM2 i=1 m=1 d=company.test
-    Note over N: DKIM2 PASS
-```
-
-The signature names both recipients, and each of them can read it. This is no problem when both are in the To or Cc field.
-
-### 2.2 Send from a mail program with a blind copy
-
-`dave@other.test` gets a blind copy (Bcc). The address must not appear in the copy of `carol@other.test` (§10.6).
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant U as MUA of alice
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    alt One transaction for both recipients
-        U->>L: RCPT TO carol@other.test<br/>RCPT TO dave@other.test
-        Note over L: Adds only a DKIM signature
-        L->>N: DKIM d=company.test
-        Note over N: DKIM2 NONE
-    else One transaction for each recipient
-        U->>L: RCPT TO carol@other.test
-        Note over L: Adds a DKIM signature and<br/>the first DKIM2 signature
-        L->>N: DKIM2 i=1 m=1 d=company.test
-        U->>L: RCPT TO dave@other.test
-        Note over L: Adds a DKIM signature and<br/>the first DKIM2 signature
-        L->>N: DKIM2 i=1 m=1 d=company.test
-        Note over N: DKIM2 PASS
-    end
-```
-
-The signer milter sees that a recipient is neither in the To nor in the Cc field ([SIG-007](../reference/requirements.md#signing)). A mail program normally uses one transaction. An MTA in front of the last one can split it, and both copies then get a DKIM2 signature.
-
-### 2.3 Send from a server, an application or a program
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant W as On-premises mail<br/>server or application
-    participant P as Program on<br/>the MTA host
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    alt Over SMTP
-        W->>L: MAIL FROM app@company.test<br/>RCPT TO carol@other.test
-    else With the sendmail command
-        P->>L: MAIL FROM report@company.test<br/>RCPT TO carol@other.test
-    end
-    Note over L: Adds a DKIM signature and<br/>the first DKIM2 signature
-    L->>N: same envelope<br/>DKIM2 i=1 m=1 d=company.test
-    Note over N: DKIM2 PASS
-```
-
-The domains of the From field and of MAIL FROM both have to match the signing domain (§12.4). An application that sends with a From field of `company.test` and a MAIL FROM of another domain gets no DKIM2 signature.
-
-### 2.4 Hard bounce to the operator's own user
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant B as Mailbox of<br/>alice@company.test
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    L->>N: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
-    N-->>L: 5xx
-    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
-    L->>B: MAIL FROM empty<br/>RCPT TO alice@company.test<br/>DKIM2 i=1 m=1 d=company.test
-```
-
-The bounce stays inside the operator's systems.
-
-## Case 3: exchange mail with a cloud ESP
-
-The operator's mailboxes are at a cloud ESP such as Gmail or Microsoft 365, and the operator's MTAs stand in front of it as a secure email gateway (SEG). This is a special case, because the operator and the ESP have to agree on their DKIM2 signatures. Three kinds of mail pass between them:
-
-| Mail | DKIM2 at the ESP | Signer milter adds | Original in the store |
-|---|---|---|---|
-| For the operator's cloud mailboxes | Checks the message, adds no signature | The next DKIM2 signature with `nd=mailbox.test` when the filter changed the message, otherwise nothing | Needed |
-| Written by the operator's users | No signature | A DKIM signature and the first DKIM2 signature | Not needed |
-| Forwarded by the ESP | A signature with `nd=company.test` | A DKIM signature and the next DKIM2 signature | Needed |
-
-For mail that the ESP forwards, a usual DKIM2 signature with MAIL FROM and RCPT TO passes at the next hop only while the filter changes nothing. The signer milter can't add another one after it, because the MAIL FROM domain `company.test` doesn't match the recipient `carol@other.test` in the signature of the ESP (§7.1). Scenario 3.7 shows forwarded mail that the ESP doesn't sign.
-
-### Keep MAIL FROM for cloud mailboxes
-
-MAIL FROM stays the address of the sender in mail for the operator's cloud mailboxes. No scenario here rewrites it, because that makes bounces complicated. The operator would get each bounce, and would have to remove its own changes and signatures before passing it on to the outside sender (§16.3). The operator and the ESP agree on `nd=` instead.
-
-Two kinds of mail for these mailboxes need no `nd=`:
-
-- The signer milter adds nothing to a message without DKIM2, or without DKIM2 PASS at the first MTA, as in 1.5 and 1.7.
-- A message with an empty MAIL FROM can get the next signature with `mf=` and `rt=` after a change, as in 1.8. The signing domain doesn't have to match an empty MAIL FROM (§10.8).
-
 ### Agree on nd= with the ESP
 
 The tag `nd=` in a DKIM2 signature names the domain that has to add the next signature. It takes the place of MAIL FROM and RCPT TO (§10.7). A message with this tag in its highest signature may go to another system only when the two have an arrangement (§12.3), and the operator should document it ([practices draft §5.6](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-bcp-01#section-5.6)).
 
 When the filter changes a message for a cloud mailbox, the signer milter signs it with `nd=`. MAIL FROM can then stay, because the signing domain `company.test` only has to match the recipient `bob@company.test` in the signature of the sender (§7.1). The operator and the ESP agree on these points:
 
-- The ESP has one signing domain, `mailbox.test` in the examples, and the signer milter writes it into `nd=`. The ESP signs in this name only when it sends a message on (3.8).
+- The ESP has one signing domain, `mailbox.test` in the examples, and the signer milter writes it into `nd=`. The ESP signs in this name only when it sends a message on (2.7).
 - The ESP takes messages with a missing signature from the operator's last MTA. If the filter changes bodies, the ESP also accepts null recipes for `company.test`, because `nd=` repairs only the chain of custody and a changed body still falls under §11.2.
 - SPF fails at the ESP, and DMARC depends on the DKIM signature of the sender, as [without DKIM2](deployment-scenarios-without-dkim2.md#normal-path-of-delivery). The ESP accepts the messages anyway.
 - When the ESP accepts a message and refuses it later, the two need their own way to report this (§13.2).
@@ -562,7 +515,7 @@ The draft doesn't settle every point of this ([What the draft leaves open](#what
 
 ### Proposal: check the envelope at the ESP
 
-The draft says that the receiver can't validate MAIL FROM and RCPT TO when the highest signature has `nd=` (§12.3). When the operator's systems change neither address, as in 3.2 and 3.3, the arrangement can include a check that the draft doesn't describe.
+The draft says that the receiver can't validate MAIL FROM and RCPT TO when the highest signature has `nd=` (§12.3). When the operator's systems change neither address, as in 1.14 and 1.15, the arrangement can include a check that the draft doesn't describe.
 
 The ESP takes the highest signature that has `mf=` and `rt=`, and compares MAIL FROM and RCPT TO with it by the rules of §12.2. It accepts the message only when both match. In the examples, that signature is the sender's, and it names `alice@sender.test` and `bob@company.test` like the envelope.
 
@@ -570,47 +523,9 @@ A copy that someone sends to another mailbox fails this check, although its sign
 
 The check only helps the ESP to decide whether it accepts the message. The DKIM2 result stays FAIL (§14.4).
 
-### 3.1 Deliver to a cloud mailbox without a change
+### 1.14 Deliver to a cloud mailbox with a changed header
 
-An ESP that supports DKIM2 checks the message again when it takes it from the last MTA. Scenarios 3.1 to 3.3 share this system, and 3.2 and 3.3 also need an [arrangement](#agree-on-nd-with-the-esp) with the ESP:
-
-```mermaid
-flowchart LR
-    sender["Outside sender<br/>alice@sender.test"] --> first["First MTA,<br/>verifier milter"]
-    first --> filter["Filter"]
-    filter --> last["Last MTA,<br/>signer milter"]
-    last --> box["Cloud mailbox<br/>bob@company.test"]
-    first -->|"original"| store[("Store")]
-    store --> last
-    box -.->|"5xx"| last
-    last -.->|"hard bounce"| sender
-```
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant S as Outside sender
-    participant F as First MTA,<br/>verifier milter
-    participant D as Store
-    participant C as Filter
-    participant L as Last MTA,<br/>signer milter
-    participant Q as Cloud mailbox
-    S->>F: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test<br/>DKIM2 i=1 m=1 d=sender.test
-    Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC. DKIM2 PASS
-    F->>D: original
-    F->>C: message with X-Assaytrum-ID
-    C->>L: same envelope
-    D->>L: original
-    Note over L: Finds no change,<br/>adds nothing
-    L->>Q: same envelope<br/>DKIM2 i=1 m=1 d=sender.test
-    Note over Q: DKIM2 PASS
-```
-
-The signature of the sender still matches the message, MAIL FROM and RCPT TO, so it passes at the ESP by itself. Fields that the filter adds with a name such as `X-Spam-Score` don't count as a change, because DKIM2 ignores all `X-` fields (§4).
-
-### 3.2 Deliver to a cloud mailbox with a changed header
-
-The filter writes `[external]` in front of the Subject field.
+The system is that of 1.2, and the ESP has an [arrangement](#agree-on-nd-with-the-esp) with the operator. The filter writes `[external]` in front of the Subject field.
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -637,7 +552,7 @@ With the header recipe, the ESP can restore the old Subject field and check the 
 
 The ESP puts the message into a mailbox and doesn't send it on. It can't add the signature that `nd=` asks for, because `rt=` holds the recipients of the next transmission (§12.2) and there is none. The DKIM2 result is therefore FAIL (§14.4), even when nothing else is wrong, and the ESP accepts the message because of the arrangement (§12.3). With the [proposed check](#proposal-check-the-envelope-at-the-esp), it first compares the envelope with `i=1`.
 
-### 3.3 Deliver to a cloud mailbox with a changed body
+### 1.15 Deliver to a cloud mailbox with a changed body
 
 The filter removes an attachment or rewrites the links in the text.
 
@@ -662,11 +577,22 @@ sequenceDiagram
     Note over Q: Accepts the message<br/>by arrangement
 ```
 
-As in 3.2, the ESP adds no signature and accepts the message because of the arrangement, which here covers the null recipe too. The draft gives a receiver that sends its mail through such a filter as an example (§13.1).
+As in 1.14, the ESP adds no signature and accepts the message because of the arrangement, which here covers the null recipe too. The draft gives a receiver that sends its mail through such a filter as an example (§13.1).
 
 Without the null recipe, the signer milter adds no DKIM2 signature, and the ESP gets FAIL.
 
-### 3.4 Send mail of the operator's users
+## Case 2: send through a cloud ESP
+
+The ESP hands two kinds of mail to the operator's MTA. The operator's users write one kind, and the ESP forwards the other from their mailboxes. DKIM2 needs a different setting at the ESP for each:
+
+| Mail | DKIM2 at the ESP | Signer milter adds | Original in the store |
+|---|---|---|---|
+| Written by the operator's users | No signature | A DKIM signature and the first DKIM2 signature | Not needed |
+| Forwarded by the ESP | A signature with `nd=company.test` | A DKIM signature and the next DKIM2 signature | Needed |
+
+A usual DKIM2 signature of the ESP, with MAIL FROM and RCPT TO, passes at the next hop only while the filter changes nothing. The signer milter can't add another one after it, because the MAIL FROM domain `company.test` doesn't match the recipient `carol@other.test` in the signature of the ESP (§7.1). The operator therefore has to agree on the two settings with the ESP. Scenario 2.3 shows forwarded mail without the second one.
+
+### 2.1 Send mail of the operator's users
 
 MAIL FROM is `alice@company.test` and RCPT TO is `carol@other.test` on the whole way.
 
@@ -699,11 +625,99 @@ sequenceDiagram
 
 The chain of custody starts at the last MTA, so the filter can change the message as it likes. The [motivation draft](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-motivation-02#section-2.4.1) expects outgoing gateways that add a disclaimer to be the "first hop" in this way.
 
-The ESP still has to add its DKIM signature. It shows that the message comes from a user of the operator, and the signer milter reads this from the Authentication-Results field, under the same conditions as [without DKIM2](deployment-scenarios-without-dkim2.md#case-3-send-through-a-cloud-esp). Its signing domain can be `company.test` or a domain that the ESP uses only for this operator.
+The ESP still has to add its DKIM signature. It shows that the message comes from a user of the operator, and the signer milter reads this from the Authentication-Results field, under the same conditions as [without DKIM2](deployment-scenarios-without-dkim2.md#case-2-send-through-a-cloud-esp). Its signing domain can be `company.test` or a domain that the ESP uses only for this operator.
 
-### 3.5 Send mail that the ESP forwards
+### 2.2 Send mail that the ESP forwards without DKIM2
 
-The outside sender `alice@sender.test` writes to `bob@company.test`. This mailbox is at the ESP and forwards its mail to `carol@other.test`, through the operator's MTA.
+The outside sender `alice@sender.test` writes to `bob@company.test`. This mailbox is at the ESP and forwards its mail to `carol@other.test`, through the operator's MTA. The sender doesn't use DKIM2.
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant E as Cloud ESP
+    participant F as First MTA,<br/>verifier milter
+    participant C as Filter
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    Note over E: Rewrites MAIL FROM
+    E->>F: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test<br/>From: alice@sender.test
+    Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC. DKIM2 NONE
+    F->>C: message
+    C->>L: message, changed or not
+    Note over L: Adds nothing
+    L->>N: same envelope
+    Note over N: DKIM2 NONE
+```
+
+The message isn't the operator's own mail, as in 1.6. The signer milter sees this from the From field, which names `sender.test`.
+
+### 2.3 Send mail that the ESP forwards without signing
+
+The message takes the same way as in 2.2, but its sender uses DKIM2. The ESP forwards it without a DKIM2 signature of its own, because it doesn't support `nd=` or DKIM2.
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant E as Cloud ESP
+    participant F as First MTA,<br/>verifier milter
+    participant C as Filter
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    Note over E: Rewrites MAIL FROM
+    E->>F: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test<br/>DKIM2 i=1 m=1 d=sender.test
+    Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC. DKIM2 FAIL
+    alt The operator refuses such mail
+        F-->>E: 550
+    else The operator accepts such mail
+        F->>C: message
+        C->>L: message, changed or not
+        Note over L: Adds nothing
+        L->>N: same envelope<br/>DKIM2 i=1 m=1 d=sender.test
+        Note over N: DKIM2 FAIL
+    end
+```
+
+The signature of the sender names `alice@sender.test` and `bob@company.test`. Neither MAIL FROM nor RCPT TO matches it, and the new recipient alone would be enough for FAIL (§14.4). The message is handled as in 1.8.
+
+An operator that refuses mail with FAIL here also refuses each forwarded message of a sender with DKIM2.
+
+### 2.4 Hard bounce of the users' mail
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant E as Cloud ESP
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    L->>N: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
+    N-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>E: MAIL FROM empty<br/>RCPT TO alice@company.test<br/>DKIM2 i=1 m=1 d=company.test
+```
+
+The refused message was sent to `other.test`, and the last MTA has no key for this domain. The signature for `company.test` shows the ESP who wrote the bounce, but it doesn't make the bounce one that the ESP may pass on under §16.4.
+
+### 2.5 Hard bounce of mail that the ESP forwards
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant E as Cloud ESP
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    L->>N: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test
+    N-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>E: MAIL FROM empty<br/>RCPT TO bounces@company.test<br/>DKIM2 i=1 m=1 d=company.test
+```
+
+The bounce goes to the ESP, which wrote the MAIL FROM address.
+
+When the verifier milter refuses a message with `nd=` at the first MTA, the ESP writes the bounce itself. The draft has no complete rules for this one either ([What the draft leaves open](#what-the-draft-leaves-open)).
+
+### 2.6 Send mail that the ESP forwards with nd=
+
+The message takes the same way as in 2.2. Its sender uses DKIM2, and the ESP has an [arrangement](#agree-on-nd-with-the-esp) with the operator.
 
 ```mermaid
 flowchart LR
@@ -739,69 +753,15 @@ sequenceDiagram
     Note over N: DKIM2 PASS, or LOCALPASS<br/>with a null recipe
 ```
 
-The roles are those of 3.2 and 3.3 with the two systems exchanged: the ESP writes `nd=`, and the signer milter adds the signature that it asks for. The ESP needs a key for `company.test`, because the signing domain has to match the recipient `bob@company.test` in the signature of the sender (§7.1). `d=` and `nd=` then name the same domain, which the draft neither allows nor forbids ([What the draft leaves open](#what-the-draft-leaves-open)).
+The roles are those of the [arrangement for received mail](#agree-on-nd-with-the-esp), with the two systems exchanged: the ESP writes `nd=`, and the signer milter adds the signature that it asks for. The ESP needs a key for `company.test`, because the signing domain has to match the recipient `bob@company.test` in the signature of the sender (§7.1). `d=` and `nd=` then name the same domain, which the draft neither allows nor forbids ([What the draft leaves open](#what-the-draft-leaves-open)).
 
 DKIM2 doesn't give PASS at the first MTA yet, because the next signature is missing. The operator tells the verifier milter for which domains it accepts this (§12.3). When nothing else is wrong, the verifier milter stores the original as for a message with PASS.
 
 The signer milter always adds the next signature, also to a message that nobody changed. Its signing domain has to be the one in `nd=` and has to match the MAIL FROM domain (§10.8), so the ESP rewrites MAIL FROM to an address in `company.test`.
 
-### 3.6 Send mail that the ESP forwards without DKIM2
+### 2.7 Forward a message that the gateway changed before
 
-The outside sender doesn't use DKIM2.
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant E as Cloud ESP
-    participant F as First MTA,<br/>verifier milter
-    participant C as Filter
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    Note over E: Rewrites MAIL FROM
-    E->>F: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test<br/>From: alice@sender.test
-    Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC. DKIM2 NONE
-    F->>C: message
-    C->>L: message, changed or not
-    Note over L: Adds nothing
-    L->>N: same envelope
-    Note over N: DKIM2 NONE
-```
-
-The message isn't the operator's own mail, as in 1.5. The signer milter sees this from the From field, which names `sender.test`.
-
-### 3.7 Send mail that the ESP forwards without signing
-
-The outside sender uses DKIM2. The ESP forwards the message without a DKIM2 signature of its own, because it doesn't support `nd=` or DKIM2.
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant E as Cloud ESP
-    participant F as First MTA,<br/>verifier milter
-    participant C as Filter
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    Note over E: Rewrites MAIL FROM
-    E->>F: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test<br/>DKIM2 i=1 m=1 d=sender.test
-    Note over F: Checks SPF, DKIM, DKIM2<br/>and DMARC. DKIM2 FAIL
-    alt The operator refuses such mail
-        F-->>E: 550
-    else The operator accepts such mail
-        F->>C: message
-        C->>L: message, changed or not
-        Note over L: Adds nothing
-        L->>N: same envelope<br/>DKIM2 i=1 m=1 d=sender.test
-        Note over N: DKIM2 FAIL
-    end
-```
-
-The signature of the sender names `alice@sender.test` and `bob@company.test`. Neither MAIL FROM nor RCPT TO matches it, and the new recipient alone would be enough for FAIL (§14.4). The message is handled as in 1.7.
-
-An operator that refuses mail with FAIL here also refuses each forwarded message of a sender with DKIM2.
-
-### 3.8 Forward a message that the gateway changed before
-
-The operator's gateway handles mail in both directions. It changes the body of a message for `bob@company.test`, as in 3.3, and the ESP then forwards the message through the same gateway, as in 3.5.
+The operator's gateway handles mail in both directions. It changes the body of a message for `bob@company.test`, as in 1.15, and the ESP then forwards the message through the same gateway, as in 2.6.
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
@@ -823,59 +783,104 @@ sequenceDiagram
 
 The null recipe rules out PASS (§14.1), and §12 then allows the next signature only when an arrangement covers the message. This document counts the operator's own null recipe as one, because it describes a change of the operator's own filter ([What the draft leaves open](#what-the-draft-leaves-open)). The verifier milter therefore stores the message when every null recipe comes from the operator's own domains and nothing else is wrong.
 
-The best result at the next hop is LOCALPASS. Another mail system may refuse the message, as in 1.2.
+The best result at the next hop is LOCALPASS. Another mail system may refuse the message, as in 1.3.
 
-The first signature of the gateway has `nd=mailbox.test`, so the ESP signs with `d=mailbox.test`. Unlike in 3.5, it needs no key for `company.test`.
+The first signature of the gateway has `nd=mailbox.test`, so the ESP signs with `d=mailbox.test`. Unlike in 2.6, it needs no key for `company.test`.
 
-### 3.9 Hard bounce from a cloud mailbox
+## Case 3: send through the operator's own systems
 
 ```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant S as Outside sender
-    participant L as Last MTA,<br/>signer milter
-    participant Q as Cloud mailbox
-    L->>Q: MAIL FROM alice@sender.test<br/>RCPT TO bob@company.test
-    Q-->>L: 5xx
-    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
-    L->>S: MAIL FROM empty<br/>RCPT TO alice@sender.test<br/>DKIM2 i=1 m=1 d=company.test
+flowchart LR
+    mua["Mail program (MUA) of<br/>alice@company.test"] --> last["Last MTA,<br/>signer milter"]
+    own["On-premises mail server<br/>or application"] --> last
+    program["Program on<br/>the MTA host"] --> last
+    last --> next["Next hop, mailbox of<br/>carol@other.test"]
+    next -.->|"5xx"| last
+    last -.->|"hard bounce"| mua
 ```
 
-The bounce goes to the outside sender, because MAIL FROM is still the sender's address. Its signing domain matches the recipient `bob@company.test`. After 3.2 and 3.3, however, the highest signature of the refused message has `nd=` and names no recipient, and the draft has no rule for this bounce ([What the draft leaves open](#what-the-draft-leaves-open)).
+The chain of custody starts at the last MTA. Systems in front of it can change the message as they like, because no DKIM2 signature exists yet.
 
-### 3.10 Hard bounce of the users' mail
+### 3.1 Send from a mail program
 
 ```mermaid
 %%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
 sequenceDiagram
-    participant E as Cloud ESP
+    participant U as MUA of alice
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    U->>L: SMTP AUTH as alice<br/>MAIL FROM alice@company.test<br/>RCPT TO carol@other.test<br/>RCPT TO dave@other.test
+    Note over L: Adds a DKIM signature and<br/>the first DKIM2 signature
+    L->>N: same envelope<br/>DKIM2 i=1 m=1 d=company.test
+    Note over N: DKIM2 PASS
+```
+
+The signature names both recipients, and each of them can read it. This is no problem when both are in the To or Cc field.
+
+### 3.2 Send from a mail program with a blind copy
+
+`dave@other.test` gets a blind copy (Bcc). The address must not appear in the copy of `carol@other.test` (§10.6).
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant U as MUA of alice
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    alt One transaction for both recipients
+        U->>L: RCPT TO carol@other.test<br/>RCPT TO dave@other.test
+        Note over L: Adds only a DKIM signature
+        L->>N: DKIM d=company.test
+        Note over N: DKIM2 NONE
+    else One transaction for each recipient
+        U->>L: RCPT TO carol@other.test
+        Note over L: Adds a DKIM signature and<br/>the first DKIM2 signature
+        L->>N: DKIM2 i=1 m=1 d=company.test
+        U->>L: RCPT TO dave@other.test
+        Note over L: Adds a DKIM signature and<br/>the first DKIM2 signature
+        L->>N: DKIM2 i=1 m=1 d=company.test
+        Note over N: DKIM2 PASS
+    end
+```
+
+The signer milter sees that a recipient is neither in the To nor in the Cc field ([SIG-007](../reference/requirements.md#signing)). A mail program normally uses one transaction. An MTA in front of the last one can split it, and both copies then get a DKIM2 signature.
+
+### 3.3 Send from a server, an application or a program
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant W as On-premises mail<br/>server or application
+    participant P as Program on<br/>the MTA host
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    alt Over SMTP
+        W->>L: MAIL FROM app@company.test<br/>RCPT TO carol@other.test
+    else With the sendmail command
+        P->>L: MAIL FROM report@company.test<br/>RCPT TO carol@other.test
+    end
+    Note over L: Adds a DKIM signature and<br/>the first DKIM2 signature
+    L->>N: same envelope<br/>DKIM2 i=1 m=1 d=company.test
+    Note over N: DKIM2 PASS
+```
+
+The domains of the From field and of MAIL FROM both have to match the signing domain (§12.4). An application that sends with a From field of `company.test` and a MAIL FROM of another domain gets no DKIM2 signature.
+
+### 3.4 Hard bounce to the operator's own user
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant B as Mailbox of<br/>alice@company.test
     participant L as Last MTA,<br/>signer milter
     participant N as Next hop
     L->>N: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
     N-->>L: 5xx
     Note over L: The MTA writes the bounce,<br/>the signer milter signs it
-    L->>E: MAIL FROM empty<br/>RCPT TO alice@company.test<br/>DKIM2 i=1 m=1 d=company.test
+    L->>B: MAIL FROM empty<br/>RCPT TO alice@company.test<br/>DKIM2 i=1 m=1 d=company.test
 ```
 
-The refused message was sent to `other.test`, and the last MTA has no key for this domain. The signature for `company.test` shows the ESP who wrote the bounce, but it doesn't make the bounce one that the ESP may pass on under §16.4.
-
-### 3.11 Hard bounce of mail that the ESP forwards
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant E as Cloud ESP
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    L->>N: MAIL FROM bounces@company.test<br/>RCPT TO carol@other.test
-    N-->>L: 5xx
-    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
-    L->>E: MAIL FROM empty<br/>RCPT TO bounces@company.test<br/>DKIM2 i=1 m=1 d=company.test
-```
-
-The bounce goes to the ESP, which wrote the MAIL FROM address.
-
-When the verifier milter refuses a message with `nd=` at the first MTA, the ESP writes the bounce itself. The draft has no complete rules for this one either ([What the draft leaves open](#what-the-draft-leaves-open)).
+The bounce stays inside the operator's systems.
 
 ## Hard bounces and their signing domain
 
@@ -889,11 +894,11 @@ Draft-12 doesn't settle these questions, so a later version of the draft can cha
 
 | Question | Scenarios | Assumption in this document |
 |---|---|---|
-| May MAIL FROM stay the address of the outside sender when the highest signature has `nd=`? | 3.2, 3.3 | Yes |
-| Does an ESP that only delivers to a mailbox have to add the signature that `nd=` asks for? | 3.2, 3.3 | No, it accepts the message without one because of the arrangement. §12.3 says that the system MUST add it, but not when. This document reads it as "when the system sends the message on", because `mf=` and `rt=` hold the values of the next transmission (§12.2) |
-| May `nd=` name the domain that is in `d=` of the same signature? | 3.5 | Yes |
-| How does a bounce report a message whose highest signature has `nd=`? | 3.9, 3.11 | The MTA writes the bounce like any other |
-| Does the operator's own null recipe count as an arrangement that allows the next signature? | 3.8 | Yes. §12 asks for an arrangement, but doesn't say whether the operator needs one for a change of its own systems. §20 expects a contract between the system that made the change and the next recipient, and doesn't cover a message that comes back to that system |
+| May MAIL FROM stay the address of the outside sender when the highest signature has `nd=`? | 1.14, 1.15 | Yes |
+| Does an ESP that only delivers to a mailbox have to add the signature that `nd=` asks for? | 1.14, 1.15 | No, it accepts the message without one because of the arrangement. §12.3 says that the system MUST add it, but not when. This document reads it as "when the system sends the message on", because `mf=` and `rt=` hold the values of the next transmission (§12.2) |
+| May `nd=` name the domain that is in `d=` of the same signature? | 2.6 | Yes |
+| How does a bounce report a message whose highest signature has `nd=`? | 1.11, 2.5 | The MTA writes the bounce like any other |
+| Does the operator's own null recipe count as an arrangement that allows the next signature? | 2.7 | Yes. §12 asks for an arrangement, but doesn't say whether the operator needs one for a change of its own systems. §20 expects a contract between the system that made the change and the next recipient, and doesn't cover a message that comes back to that system |
 
 On the second question, §12.3 ("The system MUST then provide") and §14.4 ("it is about to be added") can also be read as "add it on receipt". MAIL FROM is still `alice@sender.test`, so an ESP that only delivers can't write an `mf=` that matches `d=mailbox.test` (§10.8), and the assumption stands.
 
