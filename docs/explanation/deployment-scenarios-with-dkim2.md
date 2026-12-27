@@ -129,6 +129,16 @@ Without an arrangement, the signer milter can't sign a message that the filter c
 
 The draft doesn't settle every point of this ([What the draft leaves open](#what-the-draft-leaves-open)).
 
+### Proposal: check the envelope at the ESP
+
+The draft says that the receiver can't validate MAIL FROM and RCPT TO when the highest signature has `nd=` (§12.3). When the operator's systems change neither address, as in 1.3 and 1.4, the arrangement can include a check that the draft doesn't describe.
+
+The ESP takes the highest signature that has `mf=` and `rt=`, and compares MAIL FROM and RCPT TO with it by the rules of §12.2. It accepts the message only when both match. In the examples, that signature is the sender's, and it names `alice@sender.test` and `bob@company.test` like the envelope.
+
+A copy that someone sends to another mailbox fails this check, although its signatures are still valid. The message also fails when the operator's systems replace `bob@company.test` with another address at the ESP.
+
+The check only helps the ESP to decide whether it accepts the message. The DKIM2 result stays FAIL (§14.4).
+
 ### 1.1 Deliver to an on-premises mailbox
 
 ```mermaid
@@ -225,7 +235,7 @@ sequenceDiagram
 
 The header recipe is in the second Message-Instance field and restores the old Subject field. With it, the ESP can check the signature of the sender. The From field can stay, because §11.2 asks for a new one only when the body changes.
 
-The ESP puts the message into a mailbox and doesn't send it on. It can't add the signature that `nd=` asks for, because `rt=` holds the recipients of the next transmission (§12.2) and there is none. The DKIM2 result is therefore FAIL (§14.4), even when nothing else is wrong, and the ESP accepts the message because of the arrangement (§12.3).
+The ESP puts the message into a mailbox and doesn't send it on. It can't add the signature that `nd=` asks for, because `rt=` holds the recipients of the next transmission (§12.2) and there is none. The DKIM2 result is therefore FAIL (§14.4), even when nothing else is wrong, and the ESP accepts the message because of the arrangement (§12.3). With the [proposed check](#proposal-check-the-envelope-at-the-esp), it first compares the envelope with `i=1`.
 
 ### 1.4 Deliver to a cloud mailbox with a changed body
 
