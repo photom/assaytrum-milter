@@ -22,6 +22,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Operator | The person or organization that runs the MTAs and the milter, and writes its configuration | |
 | MTA | The operator's Postfix or Sendmail, which calls the milter | [ENV-003](requirements.md#supported-environments) |
 | Outgoing source | A system that may send mail in the name of some domains, such as a cloud ESP or an on-premises MTA. The operator lists each one with its domains | [OUT-001](requirements.md#outgoing-mail) |
+| Arrangement | An agreement between the operator and a cloud ESP that one of them accepts messages whose highest DKIM2 signature has `nd=`. Without one, such a message counts as FAIL | [Deployment scenarios with DKIM2](../explanation/deployment-scenarios-with-dkim2.md#agree-on-nd-with-the-esp) |
 | First MTA | The operator's MTA that takes mail in, from the Internet and from the outgoing sources | [ROL-002](requirements.md#roles) |
 | Last MTA | The operator's MTA that hands a message to the next hop. Nothing changes the message after it | [ROL-003](requirements.md#roles) |
 | Next hop | The mail server that receives a message from the last MTA. It is outside the operator's systems, or it holds the operator's own mailboxes | [Constraints](constraints.md#added-header-fields-and-the-next-hop) |
