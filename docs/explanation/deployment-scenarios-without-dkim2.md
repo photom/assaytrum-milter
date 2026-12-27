@@ -7,8 +7,8 @@ What assaytrum-milter does in three kinds of mail systems when the operator uses
 - [Three cases](#three-cases)
 - [Two paths](#two-paths)
 - [Case 1: receive mail](#case-1-receive-mail)
-- [Case 2: send through a cloud ESP](#case-2-send-through-a-cloud-esp)
-- [Case 3: send through the operator's own systems](#case-3-send-through-the-operators-own-systems)
+- [Case 2: send through the operator's own systems](#case-2-send-through-the-operators-own-systems)
+- [Case 3: send through a cloud ESP](#case-3-send-through-a-cloud-esp)
 - [Hard bounces and the signer milter](#hard-bounces-and-the-signer-milter)
 
 ## Three cases
@@ -16,8 +16,8 @@ What assaytrum-milter does in three kinds of mail systems when the operator uses
 | Case | Mail comes from | Mail goes to | Verifier milter | Signer milter |
 |---|---|---|---|---|
 | 1 | The Internet | The operator's own mailboxes, on-premises or in the cloud, or another mail system | Yes | For bounces and for the operator's own mailing lists |
-| 2 | The operator's users at a cloud email service provider (ESP) | The Internet | Yes | Yes |
-| 3 | The operator's users with a mail program (MUA), and the operator's own systems | The Internet | No | Yes |
+| 2 | The operator's users with a mail program (MUA), and the operator's own systems | The Internet | No | Yes |
+| 3 | The operator's users at a cloud email service provider (ESP) | The Internet | Yes | Yes |
 
 Two questions decide the case:
 
@@ -29,11 +29,11 @@ flowchart TD
     goes -->|"Another<br/>mail system"| f["Case 1: receive<br/>and forward"]
     goes -->|"Operator's own<br/>mailing list"| m["Case 1: receive<br/>and distribute"]
     origin -->|"Operator's users<br/>or systems"| cloud(["Does it come through<br/>a cloud ESP?"])
-    cloud -->|"Yes"| b["Case 2: send through<br/>a cloud ESP"]
-    cloud -->|"No"| c["Case 3: send through<br/>own systems"]
+    cloud -->|"No"| b["Case 2: send through<br/>own systems"]
+    cloud -->|"Yes"| c["Case 3: send through<br/>a cloud ESP"]
 ```
 
-Each last MTA has one of these jobs. An MTA that handles mail from outside (1) sends no mail of the operator's own users (2, 3). The signer milter relies on this, because in case 3 it signs what it gets.
+Each last MTA has one of these jobs. An MTA that handles mail from outside (1) sends no mail of the operator's own users (2, 3). The signer milter relies on this, because in case 2 it signs what it gets.
 
 The examples use `company.test` for the operator, `sender.test` for an outside sender and `other.test` for an outside recipient. In the diagrams, "DKIM d=company.test" means a DKIM signature made in the name of `company.test`.
 
@@ -209,7 +209,65 @@ sequenceDiagram
 
 The bounce goes to the list software, which can then remove the subscriber. The outside sender doesn't hear of it.
 
-## Case 2: send through a cloud ESP
+## Case 2: send through the operator's own systems
+
+The operator's users send with a mail program (MUA) and log in to the MTA with SMTP AUTH. On-premises mail servers and applications send through the same MTA. So does a program on the MTA host itself, for example with the report of a scheduled job or an automatic reply.
+
+```mermaid
+flowchart LR
+    mua["Mail program (MUA) of<br/>alice@company.test"] --> last["Last MTA,<br/>signer milter"]
+    own["On-premises mail server<br/>or application"] --> last
+    program["Program on<br/>the MTA host"] --> last
+    last --> next["Next hop, mailbox of<br/>carol@other.test"]
+    next -.->|"5xx"| last
+    last -.->|"hard bounce"| mua
+```
+
+### Normal path
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant U as MUA of alice
+    participant O as On-premises mail<br/>server or application
+    participant P as Program on<br/>the MTA host
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    alt With SMTP AUTH
+        U->>L: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
+    else Over SMTP
+        O->>L: MAIL FROM app@company.test<br/>RCPT TO carol@other.test
+    else With the sendmail command
+        P->>L: MAIL FROM report@company.test<br/>RCPT TO carol@other.test
+    end
+    Note over L: Adds a DKIM signature
+    L->>N: same envelope<br/>DKIM d=company.test
+    Note over N: DKIM passes<br/>for company.test
+```
+
+The signer milter signs what the last MTA accepts. The MTA therefore decides who may send, and with which addresses.
+
+Nothing has to be checked before the last MTA, so other MTAs in front of it don't need assaytrum-milter.
+
+A program on the MTA host writes its message and hands the finished text to the MTA. Postfix passes mail from the `sendmail` command to the milters in `non_smtpd_milters`. The `sendmail` command of Sendmail hands the mail to the local MTA over SMTP, so the usual milters get it.
+
+### Hard bounce
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
+sequenceDiagram
+    participant O as Mailbox of<br/>alice@company.test
+    participant L as Last MTA,<br/>signer milter
+    participant N as Next hop
+    L->>N: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
+    N-->>L: 5xx
+    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
+    L->>O: MAIL FROM empty<br/>RCPT TO alice@company.test<br/>DKIM d=company.test
+```
+
+The bounce goes to the operator's own user and stays inside. A refused message with an empty MAIL FROM, such as an automatic reply, gets no bounce.
+
+## Case 3: send through a cloud ESP
 
 The operator's users have their mailboxes at a cloud ESP such as Gmail or Microsoft 365. The ESP hands their outgoing mail to the operator's MTA, which sends it to the Internet.
 
@@ -272,67 +330,9 @@ sequenceDiagram
 
 The bounce goes back to the user's mailbox at the ESP.
 
-## Case 3: send through the operator's own systems
-
-The operator's users send with a mail program (MUA) and log in to the MTA with SMTP AUTH. On-premises mail servers and applications send through the same MTA. So does a program on the MTA host itself, for example with the report of a scheduled job or an automatic reply.
-
-```mermaid
-flowchart LR
-    mua["Mail program (MUA) of<br/>alice@company.test"] --> last["Last MTA,<br/>signer milter"]
-    own["On-premises mail server<br/>or application"] --> last
-    program["Program on<br/>the MTA host"] --> last
-    last --> next["Next hop, mailbox of<br/>carol@other.test"]
-    next -.->|"5xx"| last
-    last -.->|"hard bounce"| mua
-```
-
-### Normal path
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant U as MUA of alice
-    participant O as On-premises mail<br/>server or application
-    participant P as Program on<br/>the MTA host
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    alt With SMTP AUTH
-        U->>L: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
-    else Over SMTP
-        O->>L: MAIL FROM app@company.test<br/>RCPT TO carol@other.test
-    else With the sendmail command
-        P->>L: MAIL FROM report@company.test<br/>RCPT TO carol@other.test
-    end
-    Note over L: Adds a DKIM signature
-    L->>N: same envelope<br/>DKIM d=company.test
-    Note over N: DKIM passes<br/>for company.test
-```
-
-The signer milter signs what the last MTA accepts. The MTA therefore decides who may send, and with which addresses.
-
-Nothing has to be checked before the last MTA, so other MTAs in front of it don't need assaytrum-milter.
-
-A program on the MTA host writes its message and hands the finished text to the MTA. Postfix passes mail from the `sendmail` command to the milters in `non_smtpd_milters`. The `sendmail` command of Sendmail hands the mail to the local MTA over SMTP, so the usual milters get it.
-
-### Hard bounce
-
-```mermaid
-%%{init: {"sequence": {"actorMargin": 15, "width": 130, "mirrorActors": false}}}%%
-sequenceDiagram
-    participant O as Mailbox of<br/>alice@company.test
-    participant L as Last MTA,<br/>signer milter
-    participant N as Next hop
-    L->>N: MAIL FROM alice@company.test<br/>RCPT TO carol@other.test
-    N-->>L: 5xx
-    Note over L: The MTA writes the bounce,<br/>the signer milter signs it
-    L->>O: MAIL FROM empty<br/>RCPT TO alice@company.test<br/>DKIM d=company.test
-```
-
-The bounce goes to the operator's own user and stays inside. A refused message with an empty MAIL FROM, such as an automatic reply, gets no bounce.
-
 ## Hard bounces and the signer milter
 
-A bounce is a new message that the last MTA writes itself. The signer milter treats it like the mail of case 3 in all cases, and signs it in the name of the domain in its From field. An MTA writes all its bounces with one From domain, in Postfix the one in `myorigin`.
+A bounce is a new message that the last MTA writes itself. The signer milter treats it like the mail of case 2 in all cases, and signs it in the name of the domain in its From field. An MTA writes all its bounces with one From domain, in Postfix the one in `myorigin`.
 
 | MTA | How its own bounces reach the signer milter |
 |---|---|
