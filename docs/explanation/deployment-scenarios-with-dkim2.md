@@ -119,7 +119,7 @@ A next hop that doesn't check DKIM2 gains nothing from the new MAIL FROM, but th
 | Supports DKIM2, according to the list | Rewritten | Signs a message with DKIM2 PASS (1.5) | The operator |
 | Doesn't support it, according to the list | Stays | Adds nothing | The outside sender |
 
-When MAIL FROM stays, the forward takes the same way as [without DKIM2](deployment-scenarios-without-dkim2.md#forward-to-another-mail-system).
+When MAIL FROM stays, the forward takes the same way as [without DKIM2](deployment-scenarios-without-dkim2.md#forward-to-another-mail-system). For a message with DKIM2, this doesn't follow the draft: §12.3 says that a forwarder MUST set MAIL FROM so that the chain of custody isn't broken.
 
 Postfix and Sendmail can choose a route by the domain of the recipient. The route for the domains with DKIM2 leads through the system that rewrites MAIL FROM. The signer milter needs no list: after DKIM2 PASS, it signs a forward when MAIL FROM is in a domain of the operator or empty (1.11).
 
@@ -135,7 +135,7 @@ For the test, the operator forwards a message with DKIM2 to a mailbox at the dom
 
 A domain can start to check DKIM2 before the operator adds it to the list. Forwards with DKIM2 then get FAIL there, because the new recipient doesn't match the signature of the sender (§14.4), and the domain may refuse them. The bounce goes to the outside sender, and the operator only sees the 5xx reply in the log of the last MTA. Such a reply is a reason to test the domain.
 
-An operator that wants no list can rewrite MAIL FROM for every forward, for example with a program for the Sender Rewriting Scheme (SRS). The program writes the address of the outside sender into the new MAIL FROM, so that it can send a bounce back to that sender ([RFC 7208, Appendix D.2](https://www.rfc-editor.org/rfc/rfc7208#appendix-D.2)). For a message with DKIM2, this bounce fails the check at the outside sender: the highest signature in the returned message is the operator's, and the check asks for one of the sender's own (§16.4). The outside sender may refuse such a bounce.
+An operator that wants no list can rewrite MAIL FROM for every forward, for example with a program for the Sender Rewriting Scheme (SRS). The program writes the address of the outside sender into the new MAIL FROM, so that it can send a bounce back to that sender ([RFC 7208, Appendix D.2](https://www.rfc-editor.org/rfc/rfc7208#appendix-D.2)). For a message with DKIM2, this bounce fails the check at the outside sender: the highest signature in the returned message is the operator's, and the check asks for one of the sender's own (§16.4). The outside sender may refuse such a bounce. Sending it back unchanged doesn't follow the draft either: for a bounce with DKIM2, §16.3 says that the forwarder MUST remove its own signatures and undo its changes first.
 
 ### Prepare for the bounces
 
@@ -358,6 +358,8 @@ sequenceDiagram
 
 The second signature leads from `bob@company.test`, the recipient in the first one, to `carol@other.test`.
 
+An alias can also lead to several recipients. As for a mailing list (1.6), each copy with a DKIM2 signature then needs a transaction of its own, because the recipients aren't in the To or Cc field ([SIG-007](../reference/requirements.md#signing)), and its signature gets the flag `exploded` (§12.5).
+
 When the filter changes the message too, the signer milter adds a recipe for the change. Another mail system may refuse a message with a null recipe, because it has no arrangement with the operator (§13.1).
 
 ### 1.6 Distribute with a changed Subject
@@ -571,7 +573,7 @@ sequenceDiagram
     L->>S: MAIL FROM empty<br/>RCPT TO alice@sender.test<br/>DKIM2 i=1 m=1 d=company.test
 ```
 
-The refused message was sent to `company.test`, and the signature of the bounce is for the same domain. A sender that uses DKIM2 can therefore check that the bounce comes from the right system (§16.4).
+The refused message was sent to `company.test`, and the signature of the bounce is for the same domain. A sender that uses DKIM2 can therefore check that the bounce comes from the right system (§16.4). This works only when no filter changed the message ([Hard bounces and their signing domain](#hard-bounces-and-their-signing-domain)).
 
 ### 1.13 Hard bounce from a cloud mailbox
 
@@ -1145,11 +1147,15 @@ The mail server has to write an address of `company.test` into the From field of
 
 ## Hard bounces and their signing domain
 
-A bounce gets its first DKIM2 signature in the name of the domain in its From field. It reaches the signer milter [as without DKIM2](deployment-scenarios-without-dkim2.md#hard-bounces-and-the-signer-milter).
+A bounce gets its first DKIM2 signature in the name of the domain in its From field. It reaches the signer milter [as without DKIM2](deployment-scenarios-without-dkim2.md#hard-bounces-and-the-signer-milter). The bounces of Sendmail don't reach it and leave without a signature, although §16.2 says that a bounce MUST have a DKIM2 signature.
 
 §16.2 asks that the signing domain match the domain that the refused message was sent to. The receiver of the bounce can then check that the right system wrote it (§16.4). An MTA uses one From domain for all its bounces, so an operator with several unrelated domains can fulfil this for one of them per MTA. Bounces for the other domains still have a valid signature, but the receiver can't authenticate them as bounces.
 
-§16.4 also compares the returned message with the hashes in its highest Message-Instance field. When a filter changed a message for an on-premises mailbox, its bounce (1.12, 3.5) fails this check, because no signature describes the change. The outside sender may refuse such a bounce.
+§16.4 also compares the returned message with the hashes in its highest Message-Instance field. When a filter changed the message and no signature describes the change, the bounce fails this check, and the outside sender may refuse it. This happens to a changed message in three situations:
+
+- It goes to an on-premises mailbox (1.12, 3.5).
+- It goes to a cloud mailbox, and the operator has set up neither the rewriting of MAIL FROM nor `nd=`.
+- It is a forward that keeps its MAIL FROM (1.15).
 
 ## What the draft leaves open
 
