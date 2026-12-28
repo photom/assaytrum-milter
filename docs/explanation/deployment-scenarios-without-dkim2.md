@@ -33,7 +33,7 @@ flowchart TD
     cloud -->|"No"| c["Case 3: send through<br/>own systems"]
 ```
 
-Each last MTA has one of these jobs. An MTA that handles mail from outside (1) sends no mail of the operator's own users (2, 3). The signer milter relies on this, because in case 3 it signs what it gets.
+One last MTA can have several of these jobs. It then sends each mail type to its own listener of the signer milter ([ROL-005, ROL-006](../reference/requirements.md#roles)). The signer milter relies on this, because it signs every message that arrives on the listener for own mail (3).
 
 The examples use `company.test` for the operator, `sender.test` for an outside sender and `other.test` for an outside recipient. In the diagrams, "DKIM d=company.test" means a DKIM signature made in the name of `company.test`.
 
@@ -244,7 +244,7 @@ sequenceDiagram
     Note over N: DKIM passes<br/>for company.test
 ```
 
-All customers of an ESP share its IP addresses, so the address alone doesn't show whether a message comes from the operator's own users. A DKIM signature of the ESP shows it when it passes and its signing domain is one that the operator listed. The verifier milter checks this signature before the filter can break it, and writes the result into an Authentication-Results field, such as `dkim=pass header.d=company.test`. The signer milter reads the field and signs the message when it has `dkim=pass` for a listed domain.
+All customers of an ESP share its IP addresses, so the address alone doesn't show whether a message comes from the operator's own users. A DKIM signature of the ESP shows it when it passes and its signing domain is one that the operator listed. The verifier milter checks this signature before the filter can break it, and writes the result into an Authentication-Results field, such as `dkim=pass header.d=company.test`. The signer milter reads the field and signs the message when it has `dkim=pass` for a listed domain and the From field names the operator's domain.
 
 Anyone can write such a field ([RFC 8601 §7.1](https://www.rfc-editor.org/rfc/rfc8601#section-7.1)), so the signer milter can rely on it only under these conditions:
 

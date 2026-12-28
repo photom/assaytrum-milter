@@ -4,7 +4,7 @@ The requirements for assaytrum-milter, with an ID for each one. [Constraints](co
 
 assaytrum-milter is a program that Postfix and Sendmail call for each message. It checks mail that enters the operator's systems with SPF, DKIM, DKIM2 and DMARC, and it signs mail that leaves them with DKIM and DKIM2. When a system between the two changes a message, the milter still has the original and describes the change in the DKIM2 signature.
 
-A section number without a document, and "draft-12", mean [draft-ietf-dkim-dkim2-spec-12](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-spec-12). "The practices draft" is [draft-ietf-dkim-dkim2-bcp-01](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-bcp-01).
+A section number without a document, and "draft-12", mean [draft-ietf-dkim-dkim2-spec-12](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-spec-12). "The practices draft" is [draft-ietf-dkim-dkim2-bcp-01](https://datatracker.ietf.org/doc/html/draft-ietf-dkim-dkim2-bcp-01). The cases 1 to 3 and scenario numbers such as 1.5 are those of the deployment scenarios [without DKIM2](../explanation/deployment-scenarios-without-dkim2.md) and [with DKIM2](../explanation/deployment-scenarios-with-dkim2.md).
 
 ## Contents
 
@@ -16,10 +16,12 @@ A section number without a document, and "draft-12", mean [draft-ietf-dkim-dkim2
   - [Configuration](#configuration)
   - [Checking mail](#checking-mail)
   - [Acting on the results](#acting-on-the-results)
-  - [Outgoing mail](#outgoing-mail)
+  - [Users' mail from a cloud ESP](#users-mail-from-a-cloud-esp)
   - [Original messages](#original-messages)
   - [Stores](#stores)
   - [Signing](#signing)
+  - [The next DKIM2 signature](#the-next-dkim2-signature)
+  - [Recipients](#recipients)
   - [DNS](#dns)
 - [Non-functional requirements](#non-functional-requirements)
   - [Failures and time](#failures-and-time)
@@ -34,36 +36,41 @@ A section number without a document, and "draft-12", mean [draft-ietf-dkim-dkim2
 
 ```mermaid
 flowchart LR
-    from["Internet"] --> first["First MTA"]
-    source["Outgoing sources:<br/>cloud ESPs, on-premises MTAs"] --> first
-    first --> inside["Mailing lists, aliases,<br/>content filters"]
-    inside --> last["Last MTA"]
-    last --> to["Internet"]
+    internet["Internet"] --> first["First MTA"]
+    esp["Cloud ESP of the<br/>operator's users"] --> first
+    first --> filter["Filters<br/>and aliases"]
+    first --> list["Mailing list<br/>software"]
+    filter -->|"relayed mail"| last["Last MTA"]
+    list -->|"mailing list mail"| last
+    own["The operator's own<br/>users and systems"] -->|"own mail"| last
+    last --> next["Internet and the<br/>operator's mailboxes"]
     first <-->|"milter protocol"| verifier["Verifier milter"]
     last <-->|"milter protocol"| signer["Signer milter"]
     verifier -->|"results and<br/>original message"| store[("Directory or<br/>S3-compatible storage")]
     store --> signer
 ```
 
-The verifier milter runs at the first MTA and sees a message as it arrived. It checks mail from the Internet, and also the outgoing mail of the systems that the operator relays for. A cloud email service provider (ESP) such as Gmail or Microsoft 365 has already signed this mail, while an on-premises MTA may leave all signing to the milter. The signer milter runs at the last MTA and sees the message as it leaves, with the MAIL FROM and RCPT TO that go into the DKIM2 signature. The store connects the two, since they often run on different hosts.
+The verifier milter runs at the first MTA and sees a message as it arrived. It checks mail from the Internet (case 1), and the mail that a cloud email service provider (ESP) such as Gmail or Microsoft 365 hands over for the operator's users (case 2). Mail from the operator's own users and systems goes to the last MTA without a check (case 3). The signer milter runs at the last MTA and sees the message as it leaves, with the MAIL FROM and RCPT TO that go into the DKIM2 signature. The store connects the two milters, since they often run on different hosts.
 
 ## Scope
 
 In scope:
 
 - SPF, DKIM, DKIM2 and DMARC checks, and an Authentication-Results field with the results
-- DKIM and DKIM2 signatures on outgoing mail, for each domain whose key the operator has
-- DKIM2 signatures on forwarded mail, changed or not
+- DKIM and DKIM2 signatures on the mail of the operator's users, systems and mailing lists, for each domain whose key the operator has
+- The next DKIM2 signature on received mail that goes on to a cloud mailbox, another mail system or a mailing list, changed or not
+- A new MAIL FROM for changed mail to cloud mailboxes, or the tag `nd=` by arrangement with the ESP
 - Original messages in a directory or in S3-compatible storage
 
 Out of scope:
 
 - Changing a message for the operator, such as a footer, a subject tag or a new From field. The list software or the filter does that.
-- Rewriting MAIL FROM for forwarded mail. The list or the MTA does that, and it also takes the mail that comes back.
+- Rewriting MAIL FROM for a forward to another mail system or for a mailing list. An MTA or the list software does that. The MTAs also keep the list of domains that support DKIM2.
+- Splitting a message by its recipients. An MTA does that before the signer milter gets the message (SIG-020).
 - DMARC aggregate and failure reports
-- Reading or rebuilding delivery status notifications (draft-12 §16.3 and §16.4). assaytrum reads no MIME structure.
+- Passing a bounce on to the outside sender (draft-12 §16.3), and checking which message a bounce reports (§16.4). assaytrum reads no MIME structure.
 - ARC, BIMI, Sender ID and ADSP
-- Spam and virus filtering
+- Spam and virus filtering, and refusing forged bounces
 
 ## Supported environments
 
@@ -71,7 +78,7 @@ Out of scope:
 |---|---|---|
 | ENV-001 | Operating systems | Debian 12 and later, Rocky Linux 8 and later. CI runs the program on the oldest and the newest version of each: Debian 12 and 13, Rocky Linux 8 and 10 |
 | ENV-002 | Processor | x86-64 |
-| ENV-003 | MTAs | The newest stable release of Postfix and of Sendmail. Both have to offer version 6 of the milter protocol with `SMFIP_HDR_LEADSPC`. The MTA can run on another host and another operating system |
+| ENV-003 | MTAs | The newest stable release of Postfix and of Sendmail. Both have to offer version 6 of the milter protocol with `SMFIP_HDR_LEADSPC`, and with `SMFIF_CHGFROM` for a new MAIL FROM (SIG-018). The MTA can run on another host and another operating system |
 | ENV-004 | Connection to the MTA | TCP over IPv4 and IPv6. miltertrum has no Unix domain sockets and no TLS |
 | ENV-005 | Stores | A directory on a local or shared file system, and storage with an S3-compatible API |
 | ENV-006 | Specifications | RFC 7208, RFC 6376 with RFC 8301, RFC 8463 and RFC 8616, RFC 8601, RFC 9989 and RFC 7489. For DKIM2, draft-ietf-dkim-dkim2-spec-12, draft-ietf-dkim-dkim2-dns-04 and draft-gondwana-dkim2-authres-03 |
@@ -84,10 +91,12 @@ Out of scope:
 
 | ID | Requirement |
 |---|---|
-| ROL-001 | The program has two roles: verifier milter and signer milter. The verifier milter checks mail that enters the operator's systems, and the signer milter signs mail that leaves them. Each listener has one role, and one process can run both. |
-| ROL-002 | The verifier milter runs at the first MTA, the one that takes mail in from the Internet and from the outgoing sources (OUT-001). It is the first milter of that MTA. A milter in front of it could change the message before the check. |
+| ROL-001 | The program has two roles: verifier milter and signer milter. The verifier milter checks mail that comes in from the Internet or from a cloud ESP, and the signer milter signs mail that leaves. Each listener has one role, and one process can run both. |
+| ROL-002 | The verifier milter runs at the first MTA, the one that takes mail in from the Internet and from the cloud ESPs of the operator's users (OUT-001). It is the first milter of that MTA. A milter in front of it could change the message before the check. |
 | ROL-003 | The signer milter runs at the last MTA before the message leaves (practices draft §3.4). Nothing changes the message or its envelope after it: no alias, no address rewriting, no header change, no conversion of 8-bit text. Postfix gives a milter the recipients as the client sent them, before it expands aliases, so aliases have to be expanded before this MTA. |
 | ROL-004 | One host can run both roles when mail passes through the MTA twice, for example with a second Postfix instance. A how-to guide shows the setup for Postfix and for Sendmail. |
+| ROL-005 | The operator gives each listener of the signer milter one mail type: own mail, mailing list mail or relayed mail. Own mail comes from the operator's own users and systems (case 3), and the bounces that the last MTA writes belong to it. Mailing list mail comes from the operator's own list software. Relayed mail has passed the first MTA (cases 1 and 2). The setting has no default. |
+| ROL-006 | The MTA sends each mail type to its own listener. The signer milter signs every message of own mail, so a stranger would get the operator's signature if the MTA sent relayed mail to that listener. A how-to guide shows the settings for Postfix and for Sendmail. |
 
 ### Configuration
 
@@ -103,7 +112,7 @@ Out of scope:
 | ID | Requirement |
 |---|---|
 | VFY-001 | The verifier milter runs SPF, DKIM, DKIM2 and DMARC on each message. The operator can turn off each of them, and DMARC needs SPF and DKIM. |
-| VFY-002 | It checks mail from the Internet and from the outgoing sources (OUT-001). It doesn't check mail from other networks that the operator lists as internal. |
+| VFY-002 | It checks every message that reaches the first MTA, except mail from networks that the operator lists as internal. |
 | VFY-003 | It adds one Authentication-Results field with all results at the top of the message. The operator sets the authserv-id. |
 | VFY-004 | DMARC follows RFC 9989. The operator can choose RFC 7489 instead. |
 | VFY-005 | DNS questions go out as soon as the envelope or the header fields allow it, while the body still arrives. |
@@ -112,34 +121,37 @@ Out of scope:
 
 | ID | Requirement |
 |---|---|
-| ACT-001 | The operator sets an action for each of these outcomes: SPF `fail`, DKIM2 FAIL, DKIM2 PERMERROR, and DMARC `fail` under the effective policy `quarantine` and under the effective policy `reject` (ACT-008). |
+| ACT-001 | The operator sets an action for each of these outcomes: SPF `fail`, DKIM2 FAIL, DKIM2 PERMERROR, an untrusted DKIM2 LOCALPASS (ACT-005), and DMARC `fail` under the effective policy `quarantine` and under the effective policy `reject` (ACT-008). |
 | ACT-002 | The actions are to accept the message, to quarantine it in the MTA, and to reject it with 550 and an enhanced status code 5.7.x (draft-12 §13.3, RFC 7372). |
-| ACT-003 | The default action is to accept the message and to add the results. RFC 9989 §5.4 says that receivers SHOULD NOT reject a message solely because of `p=reject`. |
+| ACT-003 | The default action is to accept the message and to add the results. RFC 9989 §7.4 says that a receiver MUST NOT reject a message solely because of `p=reject`. A receiver that knows nothing else about the message MUST treat it as under `p=quarantine`. The milter has no quarantine of its own. The filter or the mail server behind it can put the message into the spam folder by the results, or the operator sets the action that quarantines it in the MTA (ACT-002). An operator who sets the action to reject for the effective policy `reject` departs from §7.4, unless the action is only for its own domains (ACT-013). The description of the setting says so. |
 | ACT-004 | On DKIM2 TEMPERROR, the verifier milter defers the message with 451 4.7.5 (draft-12 §13.2 and §13.3), because it can still pass and get a record when the sending server tries again. The operator can choose to accept the message instead: when the DNS of a signing domain stays broken, the sending server gives up and returns the message, even if the operator accepts a DKIM2 FAIL. The original of a message accepted this way isn't stored, and Authentication-Results says `temperror`. |
-| ACT-005 | LOCALPASS never counts as a pass. The verifier milter refuses the message unless the operator trusts the signing domain of every null body recipe that the result names. |
+| ACT-005 | LOCALPASS never counts as a pass. The operator lists the signing domains whose null body recipes it trusts, and its own signing domains always count as trusted. A LOCALPASS is trusted when every null body recipe that the result names comes from such a domain, and the verifier milter then accepts the message. For an untrusted one, the operator sets the action (ACT-001), because §13.1 leaves this to the local policy. The same action applies to a message under an arrangement (ACT-011) that has an untrusted null body recipe. |
 | ACT-006 | The log names the outcome, the published policy, the test mode and the action, also when the action is to accept the message. |
 | ACT-007 | On DMARC `temperror`, the verifier milter defers the message with 451 4.4.3 when it would quarantine or reject a `fail` under the same effective policy (ACT-008). When the policy isn't known, because the policy tag is undetermined or the record couldn't be read, it defers the message if the operator has set an action other than to accept for either policy. Otherwise it accepts the message and records `temperror` in Authentication-Results. It never reports `temperror` as a pass. RFC 9989 §4.10.1 allows both. |
 | ACT-008 | The effective policy decides the action for DMARC `fail` and `temperror`. It is the published value of the policy tag that applied (`p`, `sp` or `np`). In test mode it is one level below: `quarantine` for `reject`, and `none` for `quarantine`. The test mode is `t=y` (RFC 9989 §4.7) or, in RFC 7489 mode, `pct=0` (RFC 7489 §6.6.4). Under `none`, DMARC is no reason to quarantine, reject or defer a message, also when `none` comes from an invalid policy tag (RFC 9989 §4.10.1). |
 | ACT-009 | When the outcomes of one message ask for different actions, the first of these decides: reject, defer, quarantine, accept. A retry can't help a message that is rejected anyway, but it can give a clear result to one that would be quarantined. |
 | ACT-010 | On DMARC `threat`, the verifier milter takes the action for the effective policy `reject`, unless the operator sets one for `threat`. The From fields of such a message give no single domain that DMARC can check, so a sender could use them to get around `p=reject`. RFC 9989 §11.5 allows refusing the message. |
+| ACT-011 | An arrangement with a cloud ESP lets the verifier milter accept a message whose highest DKIM2 signature has `nd=` (§12.3). For each arrangement, the operator sets the signing domains that the ESP uses for such a signature, and the operator's own domain that `nd=` names. When the signature fits an arrangement, and the message has a DKIM2 FAIL only because the next signature is missing, the actions for DKIM2 FAIL, SPF and DMARC don't apply (2.8, 2.9). |
+| ACT-012 | The actions for SPF and DMARC also don't apply when DKIM2 gives PASS or a trusted LOCALPASS (ACT-005), and the highest signature is from a signing domain of the operator. This is mail that the cloud ESP of the operator's users forwards and signs (2.4). SPF can fail there when the operator's SPF record doesn't name the ESP. DMARC can fail because the From field names the outside sender, whose DKIM signature is broken when the operator's filter changed the message on its way in (1.3, 1.4). A lower signature of the operator isn't enough: anyone who gets a signed message from the operator can change its Subject or Reply-To field, record the change in a recipe, and send it back with DKIM2 PASS. |
+| ACT-013 | The operator can set the two DMARC actions of ACT-001 separately for its own domains, which means for a From domain that is one of its signing domains or a subdomain of one. Without this setting, the general actions apply. The operator can reject forged mail this way and still accept the mail of other domains with `p=reject`. RFC 9989 §7.4 asks for knowledge beyond the policy, and the operator knows which systems send mail for its own domains. Mail that its users sent to an outside mailing list can also fail when it comes back, if the list changes the message and keeps the From field. The how-to guide states this. |
 
-### Outgoing mail
+### Users' mail from a cloud ESP
 
-An outgoing source is a system that may send mail in the name of some domains. The signer milter sees only the MTA in front of it, and can't tell the mail of a source from forwarded mail with a forged From field. The verifier milter can, so it writes its finding into the record.
+The operator's users at a cloud ESP send their mail through the first MTA (case 2). The ESP also forwards mail of outside senders from their mailboxes. The signer milter signs only the users' mail in the name of the operator, and it has to tell the two apart.
 
 | ID | Requirement |
 |---|---|
-| OUT-001 | The operator lists the outgoing sources, such as cloud ESPs, on-premises MTAs, mailing list software and mail users. For each one, the operator sets how the milter recognizes it, by its networks or its SMTP AUTH login, and the domains that it may send for. |
-| OUT-002 | A message is authorized for a domain when it comes from an outgoing source that may send for this domain, and when its From domain or its MAIL FROM domain is that domain or a subdomain of it. |
-| OUT-003 | The operator marks a source that signs its own mail, such as a cloud ESP. Its messages are authorized only with a DKIM or DKIM2 signature that passes, from a signing domain that the operator names for the source. The IP address alone proves nothing there, because the customers of a cloud ESP share its addresses. When a temporary error keeps such a signature from being checked, the verifier milter defers the message with 451 4.7.5. |
-| OUT-004 | The verifier milter checks mail from an outgoing source as it checks other mail (VFY-001, VFY-003). For an authorized message, it writes a record with the results and the domains (ORG-001). |
-| OUT-005 | The actions for SPF and DMARC (ACT-001, ACT-007, ACT-010) don't apply to an authorized message. Mail that an on-premises MTA hasn't signed often fails both before the signer milter signs it. |
-| OUT-006 | A message from an outgoing source that isn't authorized counts as mail from the Internet: the actions for SPF and DMARC apply, and the log says why it isn't authorized. With a cloud ESP this is normal, because its other customers write to the operator's users from the same addresses. The operator can choose, for each source, to refuse such a message with a 550 reply. This suits a first MTA that takes only outgoing mail. |
+| OUT-001 | For each cloud ESP, the operator lists the signing domains of the DKIM signatures that the ESP adds to users' mail, and the From domains that the users may use. The ESP has to use such a signing domain for this operator alone. All customers of an ESP share its IP addresses, so an address doesn't show whose mail it is. |
+| OUT-002 | A message counts as users' mail when it has a DKIM signature from a listed signing domain that passes, and when its From domain is a listed one or a subdomain of it. A message that the ESP forwards for an outside sender has another From domain. |
+| OUT-003 | When a temporary error keeps a DKIM signature from a listed signing domain from being checked, the verifier milter defers the message with 451 4.7.5. The signer milter couldn't recognize the users' mail without this result. |
+| OUT-005 | The actions for SPF and DMARC (ACT-001, ACT-007, ACT-010) don't apply to users' mail. Both can fail there: SPF when the operator's SPF record doesn't name the ESP, and DMARC when the signing domain of the ESP isn't aligned with the From domain. |
+| OUT-006 | The operator can list the networks of a cloud ESP and have the verifier milter refuse, with a 550 reply, each message from them that is neither users' mail nor under an arrangement (ACT-011). This also refuses the mail that the ESP forwards without an arrangement, and the mail of its other customers to the operator's users. It suits a first MTA that takes only outgoing mail. |
 | OUT-007 | The MTA decides who may relay mail, not the milter. An MTA that relays for all addresses of a cloud ESP is an open relay for every customer of this ESP, unless the milter refuses their messages (OUT-006). The how-to guide explains how to prevent this. |
+| OUT-008 | The signer milter reads the DKIM results from the topmost Authentication-Results field that has the authserv-id set by the operator. It doesn't check the signature of the ESP itself, because a filter may have broken it. Anyone can write such a field, so mail may reach a listener for relayed mail only through the first MTA. The how-to guide states this. |
 
 ### Original messages
 
-A forwarded message gives the signer milter two problems. The signer milter MUST NOT sign the message unless it was fully verified when it arrived (draft-12 §12). When something changed the message, the signer milter also has to describe how to get the earlier version back (§12.1). The record of the verifier milter solves both.
+A forwarded message gives the signer milter two problems. The signer milter MUST NOT sign the message unless it was fully verified when it arrived, or an arrangement covers it (draft-12 §12). When something changed the message, the signer milter also has to describe how to get the earlier version back (§12.1). The record of the verifier milter solves both.
 
 ```mermaid
 sequenceDiagram
@@ -164,22 +176,23 @@ sequenceDiagram
 
 | ID | Requirement |
 |---|---|
-| ORG-001 | The verifier milter writes a record for each message whose DKIM2 result is PASS and for each authorized message (OUT-002), before it accepts the message. It writes none for other messages. One that didn't pass can't be signed again (§12), and one without DKIM2 fields needs no recipe. |
-| ORG-002 | A record holds the record ID, the time, the results, the domains for which the message is authorized, and the version of the record format. When the DKIM2 result is PASS, it also holds the message, byte for byte as the verifier milter received it, but without X-Assaytrum-ID fields. A record is one file or one S3 object, so no reader finds half of it. |
+| ORG-001 | The verifier milter writes a record for each message that the signer milter may sign again, before it accepts the message. This is a message with DKIM2 PASS, or one that misses PASS only because an arrangement leaves the next signature to the operator (ACT-011), because of null body recipes from the operator's own signing domains, or because of both (2.9). The verifier milter doesn't know where a message will go, so the destination makes no difference. It writes no record for other messages: §12 forbids another signature on one that didn't pass, and one without DKIM2 fields needs no recipe. |
+| ORG-002 | A record holds the record ID, the time, the results, the version of the record format, and the message, byte for byte as the verifier milter received it, but without X-Assaytrum-ID fields. A record is one file or one S3 object, so no reader finds half of it. |
 | ORG-003 | The record ID is `<MTA-ID>.<queue ID>.<random part>`. The random part has 128 bits from the operating system. The first two parts help an operator to find the message in the log of the MTA. They can name two messages, because Postfix uses its short queue IDs again by default (`enable_long_queue_ids = no`). The random part makes the record ID unique, and nobody can guess the record ID of another message. |
 | ORG-004 | The MTA-ID is the host name that the MTA sends in the macro `j`, unless the operator sets one. Several MTAs can share one milter process, and each then has its own MTA-ID. |
 | ORG-005 | The verifier milter puts the record ID in an X-Assaytrum-ID field at the top of the message that it hands on. DKIM2 leaves `X-*` fields out of its hashes (§4), so the field needs no recipe. For this reason the name starts with `X-`, although RFC 6648 §3 advises against that in new names. |
 | ORG-006 | The verifier milter removes every X-Assaytrum-ID field that a message has when it arrives, before it stores the message and adds its own field. The signer milter reads the topmost one and deletes them all, so that no record ID leaves the operator's systems. |
 | ORG-007 | The signer milter checks the form of the record ID before it makes a file name or an S3 key from it. A record ID with another character, such as `/`, counts as none. |
-| ORG-008 | When the message still has the hashes of its highest Message-Instance, the signer milter adds only a DKIM2-Signature, or nothing (SIG-014). Otherwise it compares the message with the original, as assaytrum's guide [Forward a changed message with DKIM2](https://github.com/photom/assaytrum/blob/main/docs/how-to/forward-a-changed-message.md#compare-two-versions-of-the-message) describes. |
-| ORG-009 | When the original doesn't have the hashes of the highest Message-Instance, assaytrum stops the signing. The signer milter then goes on as for a message without a record (SIG-008). |
+| ORG-008 | When the message still has the hashes of its highest Message-Instance, the next DKIM2 signature needs no new Message-Instance. Otherwise the signer milter compares the message with the original, as assaytrum's guide [Forward a changed message with DKIM2](https://github.com/photom/assaytrum/blob/main/docs/how-to/forward-a-changed-message.md#compare-two-versions-of-the-message) describes. It finds every change between the two MTAs, so the operator doesn't have to say what a filter does. |
+| ORG-009 | When the original doesn't have the hashes of the highest Message-Instance, assaytrum stops the signing. The signer milter then goes on as in SIG-008. |
 | ORG-010 | The milter keeps a record after its first use, because a list can send one message in many copies. |
+| ORG-011 | The signer milter reads a record only when it is about to add the next DKIM2 signature. |
 
 ### Stores
 
 | ID | Requirement |
 |---|---|
-| STO-001 | The operator chooses a directory or S3-compatible storage. The verifier milter and the signer milter use the same one. |
+| STO-001 | The operator chooses a directory or S3-compatible storage. The verifier milter and the signer milter use the same one. An operator that doesn't use DKIM2 needs no store. |
 | STO-002 | In a directory, the verifier milter writes a record under a temporary name, syncs it to the disk and renames it. The directory can be on a file system that several hosts share. |
 | STO-003 | For S3, the operator sets the endpoint, the region, the bucket, a key prefix, and whether the bucket goes in the path or in the host name. Requests are signed with AWS Signature Version 4. |
 | STO-004 | The milter checks the certificate of the S3 endpoint. It accepts an `http://` endpoint only when the operator allows it. |
@@ -190,25 +203,67 @@ sequenceDiagram
 
 ### Signing
 
+The mail type of the listener (ROL-005) decides which messages get the operator's signatures. A DKIM2 signature is either the first one of a message, or the next one after those of other systems. The signer milter chooses as follows, and each next signature also needs a record (SIG-027):
+
+```mermaid
+flowchart TD
+    has(["Does the message<br/>have DKIM2 fields?"])
+    has -->|"No"| type(["Is it own mail,<br/>users' mail, or mailing<br/>list mail with a From field<br/>of the operator?"])
+    has -->|"Yes"| nd(["Does the highest<br/>signature have nd=?"])
+    type -->|"Yes"| first["First signature<br/>(SIG-015)"]
+    type -->|"No"| none["No DKIM2 signature<br/>(SIG-014, SIG-023,<br/>SIG-025)"]
+    nd -->|"No"| fits(["Does it still fit<br/>the message and<br/>its envelope?"])
+    nd -->|"Yes"| next["Next signature<br/>(SIG-016, SIG-024)"]
+    fits -->|"Yes"| none
+    fits -->|"No"| from(["What is in<br/>MAIL FROM?"])
+    from -->|"Nothing, or an address<br/>of the operator"| next
+    from -->|"The outside<br/>sender's address"| domain(["What did the operator<br/>set for the recipient<br/>domain?"])
+    domain -->|"Nothing"| none
+    domain -->|"A new<br/>MAIL FROM"| rewrite["New MAIL FROM and<br/>next signature (SIG-018)"]
+    domain -->|"nd="| ndsig["Next signature<br/>with nd= (SIG-019)"]
+```
+
 | ID | Requirement |
 |---|---|
 | SIG-001 | For each signing domain, the operator sets the keys and whether they sign with DKIM, DKIM2 or both. |
-| SIG-002 | The signer milter adds a DKIM signature or a first DKIM2 signature only in the name of a domain for which the message is authorized (OUT-002). It reads this from the record. For a message without a record ID, it recognizes the client at the last MTA as an outgoing source itself. Otherwise a stranger could get the signature of a domain by naming it in the From field of a message that is forwarded. |
+| SIG-002 | Each message of own mail gets a DKIM signature and the first DKIM2 signature. |
+| SIG-022 | Each message of mailing list mail gets a DKIM signature, because a list should sign what it distributes (RFC 6377 §5.8). It gets the first DKIM2 signature only when its From domain is one of the operator's (1.9). |
+| SIG-023 | Users' mail (OUT-002) among the relayed mail gets the same signatures as own mail. The signer milter adds nothing to other relayed mail without DKIM2 fields. That mail comes from outside senders, and a stranger could otherwise get the signature of the operator by naming its domain in the From field. |
+| SIG-015 | The first DKIM2 signature goes to a message that has no DKIM2 fields (§12), also when it already has a DKIM signature. |
 | SIG-003 | For DKIM2, the signing domain is the MAIL FROM domain or a parent of it (§10.8). For a first signature or after a new From field, it also has to fit the From domain (§12.4). |
-| SIG-004 | For DKIM, the signing domain is the From domain or a parent of it. When the signer milter can't sign for them, because it has no key or the message isn't authorized for them, it uses the MAIL FROM domain or a parent of it. |
+| SIG-010 | When MAIL FROM is empty, as in the bounces of the last MTA, the signing domain of the first DKIM2 signature follows from the From field alone. The one of the next signature has to match a recipient in the highest signature (§7.1). |
+| SIG-004 | For DKIM, the signing domain is the From domain or a parent of it. When the operator has no key for them, it is the signing domain of the DKIM2 signature that the signer milter adds, or else the MAIL FROM domain or a parent of it. |
 | SIG-005 | A domain can have several keys at once, with different algorithms and selectors. With DKIM2, all keys of a domain sign in one field (practices draft §3.2). |
-| SIG-006 | The signature of a message that already has a DKIM2 signature gets the flag `exploded` when the transaction has more than one recipient, or when the operator lists the MAIL FROM domain as the domain of a mailing list (§12.5). A first signature never gets it. The signer milter can't see the other transactions of a list. |
-| SIG-007 | `rt=` holds every RCPT TO of the transaction, and each recipient can read it. A blind copy MUST NOT appear there (§10.6). When a transaction has several recipients and one of them isn't in To or Cc, the signer milter adds no DKIM2 signature and logs why. |
-| SIG-008 | When the signer milter can't sign a message with DKIM2, it adds only the DKIM signature that SIG-002 or SIG-016 allows, sends the message on and logs why. This covers a forwarded message without a record ID or a stored original, and a DKIM2 signing that stops with an error. A receiver that checks DKIM2 gets FAIL for such a forwarded message and may refuse it. The operator can choose to refuse these messages with a 550 reply, so that the sender hears of it. |
-| SIG-009 | The recipes put removed lines back into the message, and each recipient can read them. For systems that remove viruses or private text, the operator can set a null body recipe for a signing domain. |
-| SIG-010 | Mail with an empty MAIL FROM, such as the notifications that the MTA writes itself, gets the signature of its From domain. |
+| SIG-008 | When a message should get a DKIM2 signature and the signer milter can't add it, the message goes on, and the log says why. It keeps any DKIM signature that SIG-002, SIG-021, SIG-022 or SIG-023 gives it. This covers a missing record or original, a signing that stops with an error, and a changed body without a null body recipe while the From field names an outside sender (§11.2). When the message came in with DKIM2, a receiver that checks DKIM2 gets FAIL and may refuse it. |
+| SIG-026 | The operator can choose to refuse, with a 550 reply, the messages of SIG-008 that have a record. The sender then hears of the failure. Without a record, MAIL FROM can be forged, and the bounce would go to someone who never sent the message. The signer milter never refuses a message with an empty MAIL FROM in this way, because a bounce is the only notice of a failure. |
+| SIG-009 | A body recipe puts removed lines back into the message, and each recipient can read them. The operator sets for each mail type whether every changed body gets a null body recipe instead. The default is yes for relayed mail and no for mailing list mail. When a filter changes the body of relayed mail and leaves the From field of the outside sender, §11.2 allows only a null body recipe (1.4, 1.19). Mailing list mail should do without it: when the software writes an address of the list into the From field, the recipes restore the old body and the old From field, and the subscriber's system can check the original message (1.7). An exception is a list behind a filter that removes viruses or private text, because each subscriber could read them in the recipe (practices draft §7.6). |
 | SIG-011 | For DKIM, the operator can set the header fields to sign, the lifetime of the signature and the canonicalization. The defaults are `relaxed/relaxed`, no expiration, and a list that names From once more than the message has it. |
 | SIG-012 | assaytrum verifies each signature with the public key before the signer milter adds it, so a wrong key file doesn't damage mail. The operator can turn this off. |
+| SIG-017 | A message from outside can have a forged From field with the operator's domain. When it goes through a mailing list, the DKIM signature of SIG-022 would make it pass DMARC. When an MTA rewrites MAIL FROM for a forward, SPF would do the same. The first MTA therefore has to refuse such messages, for example with the DMARC policy `p=reject` for its domains and the action to reject (ACT-013). For a mailing list, software that writes a new From field into each message prevents this too. The how-to guide states this. |
+
+### The next DKIM2 signature
+
+A message that came in with DKIM2 needs another signature when something behind the first MTA changed the message or its envelope.
+
+| ID | Requirement |
+|---|---|
+| SIG-014 | When the hashes, MAIL FROM and RCPT TO of a message still fit its highest DKIM2 signature, the signer milter adds no DKIM2 signature (§12.2). The next hop can check the message without one. This is the usual case for mail to a cloud mailbox that no filter changed (1.2), and for mail that a cloud ESP forwards and signs (2.4, 2.5). |
+| SIG-027 | The signer milter adds the next DKIM2 signature only to a message that has a record (ORG-001). When the message differs from the original, it adds a Message-Instance with a recipe for each change (ORG-008). |
+| SIG-016 | When the highest signature no longer fits the message or its envelope, and MAIL FROM is empty or in a domain of the operator, the signer milter adds the next DKIM2 signature. A forward to another mail system (1.5) and mailing list mail (1.6, 1.7) are the usual cases. The domain of the MAIL FROM that the MTA or the list software wrote has to match a recipient in the highest signature (§7.1). |
+| SIG-018 | For recipient domains that the operator lists, such as those of its cloud mailboxes, the signer milter writes a new MAIL FROM itself (1.3, 1.4). It does this when MAIL FROM is the address of the outside sender, and the message or a recipient no longer fits the highest signature. The operator sets a bounce address for each of its domains, and the signer milter takes the one whose domain matches a recipient in the highest signature (§7.1). MAIL FROM changes only together with the next signature. |
+| SIG-019 | For a recipient domain whose ESP has an arrangement, the operator sets the signing domain of the ESP instead. Under the conditions of SIG-018, the signer milter then writes this domain into `nd=` of the next signature, and MAIL FROM stays (§12.3; 1.18, 1.19). |
+| SIG-024 | After a signature with `nd=` (ACT-011), the signer milter always adds the next one, also when nothing changed. Its signing domain is the one in `nd=` (§12.3; 2.8, 2.9). |
+| SIG-025 | When MAIL FROM is the address of the outside sender and the recipient domains are listed for neither SIG-018 nor SIG-019, the signer milter adds nothing. This is normal for on-premises mailboxes (1.1) and for forwards to a domain that doesn't support DKIM2, so SIG-008 doesn't apply. |
+| SIG-021 | A message that is due for the next DKIM2 signature and has a record also gets a DKIM signature, for next hops that don't check DKIM2. When all its recipients are in the domains of SIG-018 and SIG-019, it gets none, because their ESP checks DKIM2. |
+
+### Recipients
+
+| ID | Requirement |
+|---|---|
+| SIG-006 | The next DKIM2 signature gets the flag `exploded` when copies of the message go to more than one address (§12.5). This holds for all mailing list mail, for a transaction with several recipients, and for a message that was sent to an alias with several recipients. The operator lists such an alias only when its copies leave in separate transactions, because the signer milter sees one transaction at a time. It finds the alias in `rt=` of the highest signature. A first signature never gets the flag. |
+| SIG-007 | `rt=` holds every RCPT TO of the transaction, and each recipient can read it. A blind copy MUST NOT appear there (§10.6). When a transaction has several recipients and one of them isn't in To or Cc, the signer milter adds no first DKIM2 signature, and none at all to mailing list mail, and logs why. The next signature of relayed mail needs no such check, because the sender already had to keep blind copies apart. |
 | SIG-013 | A mailing list needs one recipient per transaction at the signer milter. The recipients of a list normally aren't in To or Cc, so a list that sends to several of them in one transaction would never get a DKIM2 signature (SIG-007). The how-to guide states this as a requirement for lists and shows the setting of the MTA in front of the signer milter. |
-| SIG-014 | When a message already has a DKIM2 signature, and its hashes, MAIL FROM and RCPT TO still fit the highest one, the signer milter adds no DKIM2 signature (§12.2). This is the usual case for mail that a cloud ESP has signed with DKIM2. A new signature would break the chain of custody, because the MAIL FROM domain would have to match a recipient of the signature before it (§7.1). |
-| SIG-015 | An authorized message that has no DKIM2 signature gets the first one from the signer milter, also when it already has a DKIM signature. |
-| SIG-016 | A forwarded message whose record says DKIM2 PASS needs no outgoing source. The signer milter adds the next DKIM2 signature (SIG-003) and a DKIM signature in the name of the MAIL FROM domain. PASS includes the check that the From field is authentic (§11), so a forged From field gets no signature this way. |
-| SIG-017 | A client at the last MTA can also pass on mail from outside, as list software or an MTA with aliases does. Without a record ID, the signer milter can't tell this mail from the client's own mail. So the operator lists such a client only for domains whose forged mail the first MTA refuses, for example because of `p=reject` (ACT-001), or when the client writes a new From field into each message. |
+| SIG-020 | A transaction has only one MAIL FROM, so all its recipients have to need the same one. On a listener for relayed mail, when MAIL FROM is the address of the outside sender, the first recipient decides which kind the transaction takes: recipient domains with a new MAIL FROM (SIG-018), those with the same domain in `nd=` (SIG-019), or all others. The signer milter refuses each recipient of another kind with 452 4.5.3 and logs its domain. It hasn't seen the header fields at this point, so this also applies to mail without DKIM2. The MTA sends the message to the refused recipient later. To avoid the delay, the MTA in front of the signer milter uses a route of its own for each kind, by the domain of the recipient. The how-to guide shows this for Postfix and for Sendmail. |
 
 ### DNS
 
@@ -244,9 +299,9 @@ sequenceDiagram
 
 | ID | Requirement |
 |---|---|
-| LOG-001 | For each message, the milter writes one log entry with the role, the MTA-ID, the queue ID, the outgoing source if there is one, each result with its reason, the action and the time it took. |
+| LOG-001 | For each message, the milter writes one log entry with the role, the MTA-ID, the queue ID, the action and the time it took. The verifier milter adds each result with its reason, and whether the message is users' mail. The signer milter adds the mail type, the signing domain of each signature that it made, and whether it wrote a new MAIL FROM. |
 | LOG-002 | The log goes to the standard output, as text or as JSON. |
-| LOG-003 | The milter offers the metrics of miltertrum over OpenTelemetry. It adds counts of results, actions and signatures, and the time and failures of DNS and the store. |
+| LOG-003 | The milter offers the metrics of miltertrum over OpenTelemetry. It adds counts of results, actions, signatures and refused recipients (SIG-020), and the time and failures of DNS and the store. |
 
 ### Packages
 
@@ -263,7 +318,7 @@ sequenceDiagram
 | ID | Requirement |
 |---|---|
 | QLT-001 | Scenarios come before tests, and each scenario names a requirement or a section of a specification. |
-| QLT-002 | CI sends mail through the newest Postfix and Sendmail, built from source, with both roles, and checks the result with assaytrum. |
+| QLT-002 | CI sends mail through the newest Postfix and Sendmail, built from source, with both roles and the three mail types, and checks the result with assaytrum. |
 | QLT-003 | CI starts the program on the four versions that ENV-001 names for CI. |
 | QLT-004 | Tests of the S3 store run against an S3-compatible server in a container. Test names are under `.test`, and no test needs the internet. |
 | QLT-005 | Parsers of outside input, such as the record ID, record files and S3 answers, have fuzz targets. |
@@ -289,7 +344,10 @@ These are settings with a default and a range. A value outside the range is an e
 | LIM-012 | Signing domains | The operator sets them | 1 to 100,000 | An error at the start |
 | LIM-013 | Keys of one signing domain | The operator sets them | 1 to 16 | An error at the start |
 | LIM-014 | `max_connections` | 10,000 | 1 to 1,000,000 | miltertrum closes the new connection |
-| LIM-015 | Outgoing sources | The operator sets them | 0 to 100,000 | An error at the start |
+| LIM-015 | Signing domains of cloud ESPs (OUT-001) | The operator sets them | 0 to 100,000 | An error at the start |
+| LIM-016 | Recipient domains with a new MAIL FROM or `nd=` (SIG-018, SIG-019) | The operator sets them | 0 to 100,000 | An error at the start |
+| LIM-017 | Aliases with several recipients (SIG-006) | The operator sets them | 0 to 100,000 | An error at the start |
+| LIM-018 | Trusted signing domains of other operators (ACT-005) | The operator sets them | 0 to 100,000 | An error at the start |
 
 These sizes are fixed:
 
@@ -308,11 +366,12 @@ The operator can also set each of [assaytrum's limits](https://github.com/photom
 | Limitation | Effect |
 |---|---|
 | List software can drop the X-Assaytrum-ID field, or write a new message, such as a digest | The signer milter finds no record (SIG-008), or signs the message as a new one |
-| A filter changes a message that a cloud ESP has signed with DKIM2, for example by adding a footer | DKIM2 signing stops (SIG-008), because the chain of custody would break (§7.1). Only the tag `nd=` in the signature of the cloud ESP could avoid this, and it needs an arrangement with the ESP (§12.3) |
-| A forwarded message has no DKIM2 signature, and no outgoing source sent it | It goes on without a signature of the operator (SIG-002). The DKIM signature of its sender still passes if nothing changed the message |
-| A forwarder keeps the MAIL FROM of the sender, as a plain alias does | The chain of custody breaks (§12.2), so DKIM2 signing stops (SIG-008) |
-| A list keeps the From field and changes the body of another domain's message | DKIM2 signing stops, because §11.2 asks for a new From field (SIG-008) |
-| A list sends to several recipients in one transaction | The message gets no DKIM2 signature (SIG-007), so SIG-013 asks for one recipient per transaction |
-| The signer milter sees one SMTP transaction at a time | It can't know that a list sends the same message to others, and needs the setting of SIG-006 |
+| A filter changes a message that a cloud ESP has signed with DKIM2 | The next hop gets FAIL, because another signature would break the chain of custody (§7.1). The ESP therefore leaves users' mail without a DKIM2 signature (2.1), and forwarded mail needs an arrangement (2.8) |
+| A forwarded message has no DKIM2 fields | It goes on without a signature of the operator (SIG-023). The DKIM signature of its sender still passes if nothing changed the message |
+| An MTA forwards a message with DKIM2 and keeps the MAIL FROM of the sender | The signer milter adds nothing (SIG-025), and a next hop that checks DKIM2 gets FAIL (§12.2) |
+| A list keeps the From field and changes the body of another domain's message | The message gets no DKIM2 signature, because §11.2 asks for a new From field (SIG-008), and the next hop gets FAIL. The list software has to write an address of the list into the From field. With a null body recipe (SIG-009), the best result is LOCALPASS |
+| An alias leads to several recipients in one transaction | They can read each other's addresses in `rt=` (SIG-007). An MTA that sends the copies in separate transactions prevents this, and the operator then lists the alias (SIG-006) |
+| Sendmail calls no milter for the bounces that it writes itself | They leave without a signature, although §16.2 asks for a DKIM2 signature |
+| An MTA writes all its bounces with one From domain | The signing domain of a bounce can differ from the one that §16.2 asks for. The deployment scenarios say [which bounces this concerns](../explanation/deployment-scenarios-with-dkim2.md#hard-bounces-and-their-signing-domain) |
 | Postfix cuts a header field of more than 60,000 bytes when it has a milter | A very large DKIM2 field breaks at the next hop. LIM-011 keeps such fields out |
 | DKIM2 is a draft | Its fields and the settings of this milter can change in any release |

@@ -100,15 +100,17 @@ An on-premises mailbox server normally trusts the last MTA and doesn't check the
 
 ### Rewrite MAIL FROM
 
-A message needs a new DKIM2 signature in two cases: when the operator forwards it to a new recipient at another mail system, and when the filter changed it on the way to a cloud mailbox. The signing domain has to match the MAIL FROM domain (§10.8), and the operator has no key for `sender.test`, so MAIL FROM has to be rewritten first.
+A message needs a new DKIM2 signature in two cases: when the operator forwards it to a new recipient at another mail system, and when a filter changed it, or an alias its recipient, on the way to a cloud mailbox. The signing domain has to match the MAIL FROM domain (§10.8), and the operator has no key for `sender.test`, so MAIL FROM has to be rewritten first.
 
 The new MAIL FROM is an address in the domain that the message was sent to. It then matches the recipient in the signature of the sender, which keeps the chain of custody whole (§7.1). An empty MAIL FROM stays empty (1.11).
 
-For a forward, the first MTA or a system between the two MTAs rewrites MAIL FROM. Postfix and Sendmail give a milter the address as the client sent it, so a rewrite by the last MTA itself comes too late for the signer milter. The rewrite has a side effect: SPF then passes at the next hop for the operator's domain. A message from a stranger with a forged From field of this domain, such as `ceo@company.test`, would pass DMARC there. The first MTA has to refuse such messages, for example because the operator publishes the DMARC policy `p=reject` for the domain and the verifier milter follows it.
+For a forward, the first MTA or a system between the two MTAs rewrites MAIL FROM. Postfix and Sendmail give a milter the address as the client sent it, so a rewrite by the last MTA itself comes too late for the signer milter. The rewrite has a side effect: SPF then passes at the next hop for the operator's domain. A message from a stranger with a forged From field of this domain, such as `ceo@company.test`, would pass DMARC there. The first MTA has to refuse such messages, for example because the operator publishes the DMARC policy `p=reject` for the domain and sets the action to reject for its own domains ([ACT-013](../reference/requirements.md#acting-on-the-results)).
 
-For a cloud mailbox, the signer milter rewrites MAIL FROM itself, because no system before it knows whether the filter will change the message. Postfix and Sendmail let a milter replace MAIL FROM at the end of the message. A message without a change keeps its MAIL FROM, and its hard bounce still goes to the outside sender. The side effect doesn't occur here: the signer milter rewrites MAIL FROM only after DKIM2 PASS, which a message with a forged From field doesn't get (§11).
+For a cloud mailbox, the signer milter rewrites MAIL FROM itself, because no system before it knows whether the filter will change the message. Postfix and Sendmail let a milter replace MAIL FROM at the end of the message. A message without a change keeps its MAIL FROM, and its hard bounce still goes to the outside sender. An alias from `sales@company.test` to `bob@company.test` counts as a change, because the signature of the sender doesn't name the new recipient. The side effect doesn't occur here: the signer milter rewrites MAIL FROM only after DKIM2 PASS, which a message with a forged From field doesn't get (§11).
 
 The operator tells the signer milter for which recipient domains it rewrites MAIL FROM. For an ESP that supports it, [`nd=`](#agree-on-nd-with-the-esp) is another way, and MAIL FROM then stays. When the operator has set up neither, the signer milter can't sign a changed message, and an ESP that checks DKIM2 gets FAIL.
+
+One message can go to recipients that need different MAIL FROM addresses, for example to a cloud mailbox and to another mail system. The MTA in front of the signer milter then sends each kind on a route of its own. When they still arrive in one transaction, the signer milter gives a 452 reply for each recipient that doesn't go with the first one, and the MTA sends the message to it later ([SIG-020](../reference/requirements.md#recipients)).
 
 ### Forwards during the migration
 
@@ -173,7 +175,7 @@ A changed message gets a second Message-Instance field with a recipe for the cha
 |---|---|---|
 | A header field | A header recipe, which restores the old field | Can stay |
 | The body and the From field | A header and a body recipe, which restore both | An address of the operator (1.7) |
-| Only the body | A null recipe, which says that the old body can't be restored. The operator sets it for the signing domain ([SIG-009](../reference/requirements.md#signing)) | Can stay |
+| Only the body | A null recipe, which says that the old body can't be restored. The signer milter uses it for relayed mail unless the operator turns it off ([SIG-009](../reference/requirements.md#signing)) | Can stay |
 
 A changed body needs a new From field or a null recipe (§11.2). A filter that removes an attachment or rewrites links leaves the From field alone, so it needs the null recipe. A body recipe would put the removed attachment back into the message. The best result with a null recipe is LOCALPASS (§14.1).
 
@@ -358,7 +360,7 @@ sequenceDiagram
 
 The second signature leads from `bob@company.test`, the recipient in the first one, to `carol@other.test`.
 
-An alias can also lead to several recipients. As for a mailing list (1.6), each copy with a DKIM2 signature then needs a transaction of its own, because the recipients aren't in the To or Cc field ([SIG-007](../reference/requirements.md#signing)), and its signature gets the flag `exploded` (§12.5).
+An alias can also lead to several recipients, such as `carol@other.test` and `dan@other.test`. They stay in one transaction. The new signature names both of them, so each can read the address of the other. It also gets the flag `exploded`, which says that copies of the message go to more than one address (§12.5). When the copies leave in separate transactions, the signer milter can't count the recipients, and the operator lists the alias instead ([SIG-006](../reference/requirements.md#recipients)).
 
 When the filter changes the message too, the signer milter adds a recipe for the change. Another mail system may refuse a message with a null recipe, because it has no arrangement with the operator (§13.1).
 
@@ -399,9 +401,9 @@ sequenceDiagram
     Note over N: DKIM2 PASS
 ```
 
-The software, or an MTA behind it, uses one transaction for each subscriber ([SIG-013](../reference/requirements.md#signing)). A DKIM2 signature names every recipient of the transaction, so subscribers could otherwise read each other's addresses.
+The software, or an MTA behind it, uses one transaction for each subscriber ([SIG-013](../reference/requirements.md#recipients)). A DKIM2 signature names every recipient of the transaction, so subscribers could otherwise read each other's addresses.
 
-The flag `exploded` says that the list sends copies of the message to more than one address (§12.5). The signer milter sees one copy at a time, so the operator tells it which MAIL FROM domains belong to lists ([SIG-006](../reference/requirements.md#signing)).
+The new signature gets the flag `exploded`, as for an alias with several recipients (1.5). The signer milter sees one copy at a time, so it sets the flag for all mail from its listener for mailing list mail ([SIG-006](../reference/requirements.md#recipients)).
 
 DKIM2 passes with the From field of the sender, but DMARC can fail. The DKIM signature of the sender normally covers the Subject field, and SPF passes only for the domain of the list. A list address in the From field avoids this, as in 1.7.
 
@@ -432,7 +434,7 @@ sequenceDiagram
 
 §11.2 asks for the new From field because the body changed. The signing domain `company.test` fits it, and DMARC passes too. The recipes restore the old body and the old From field, so the next hop can check the signature of the sender.
 
-When the software adds a footer and keeps the From field of the sender, only a null recipe is possible.
+When the software adds a footer and keeps the From field of the sender, §11.2 allows only a null recipe. Subscribers couldn't check the original message then, so the signer milter uses no null recipe for mailing list mail unless the operator turns it on ([SIG-009](../reference/requirements.md#signing)). Without one, it adds no DKIM2 signature, and the next hop gets FAIL.
 
 ### 1.8 Deliver or forward mail without DKIM2
 
@@ -519,7 +521,7 @@ sequenceDiagram
 
 §12 forbids a DKIM2 signature on such a message, so the verifier milter doesn't store it. The operator sets the action for FAIL and PERMERROR ([ACT-001](../reference/requirements.md#acting-on-the-results)). After TEMPERROR, the sending server tries again ([ACT-004](../reference/requirements.md#acting-on-the-results)).
 
-§12 also forbids a signature after LOCALPASS, unless an arrangement covers it. The verifier milter refuses such a message unless the operator trusts the domain that added the null recipe ([ACT-005](../reference/requirements.md#acting-on-the-results)).
+§12 also forbids a signature after LOCALPASS, unless an arrangement covers it. The verifier milter accepts such a message when the operator trusts the domain that added the null recipe. For other domains, the operator sets the action ([ACT-005](../reference/requirements.md#acting-on-the-results)).
 
 ### 1.11 Deliver or forward mail with an empty MAIL FROM
 
@@ -890,6 +892,8 @@ When the filter changes the message, the signature of the ESP no longer fits, th
 
 After 1.4, the message has the operator's null recipe. The ESP may sign it only by arrangement (§12), and the best result at the next hop is LOCALPASS.
 
+DMARC can fail at the first MTA when the operator's filter changed the message on its way in (1.3, 1.4). The verifier milter accepts it anyway, because DKIM2 passes and the highest signature is from the operator's own domain ([ACT-012](../reference/requirements.md#acting-on-the-results)).
+
 ### 2.5 Send a bounce that the ESP forwards
 
 A bounce or another automatic message arrives from outside for `bob@company.test`. The ESP forwards and signs it as in 2.4, but MAIL FROM stays empty (1.11).
@@ -999,7 +1003,7 @@ sequenceDiagram
 
 The roles are those of the [arrangement for received mail](#agree-on-nd-with-the-esp), with the two systems exchanged: the ESP writes `nd=`, and the signer milter adds the signature that it asks for. The ESP needs a key for `company.test`, because the signing domain has to match the recipient `bob@company.test` in the signature of the sender (§7.1). `d=` and `nd=` then name the same domain, which the draft neither allows nor forbids ([What the draft leaves open](#what-the-draft-leaves-open)).
 
-DKIM2 doesn't give PASS at the first MTA yet, because the next signature is missing. The operator tells the verifier milter for which domains it accepts this (§12.3). When nothing else is wrong, the verifier milter stores the original as for a message with PASS.
+DKIM2 doesn't give PASS at the first MTA yet, because the next signature is missing. The operator tells the verifier milter for which domains it accepts this (§12.3, [ACT-011](../reference/requirements.md#acting-on-the-results)). When nothing else is wrong with DKIM2, the verifier milter accepts the message, also when SPF or DMARC fails, and stores the original as for a message with PASS.
 
 The signer milter always adds the next signature, also to a message that nobody changed. Its signing domain has to be the one in `nd=` and has to match the MAIL FROM domain (§10.8), so the ESP rewrites MAIL FROM to an address in `company.test`.
 
@@ -1087,7 +1091,7 @@ sequenceDiagram
     end
 ```
 
-The signer milter sees that a recipient is neither in the To nor in the Cc field ([SIG-007](../reference/requirements.md#signing)). A mail program normally uses one transaction. An MTA in front of the last one can split it, and both copies then get a DKIM2 signature.
+The signer milter sees that a recipient is neither in the To nor in the Cc field ([SIG-007](../reference/requirements.md#recipients)). A mail program normally uses one transaction. An MTA in front of the last one can split it, and both copies then get a DKIM2 signature.
 
 ### 3.3 Send from a server, an application or a program
 
