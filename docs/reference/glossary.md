@@ -6,7 +6,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 
 - [The milter and its surroundings](#the-milter-and-its-surroundings)
 - [Messages and signatures](#messages-and-signatures)
-- [Records and the store](#records-and-the-store)
+- [The store](#the-store)
 - [Results and actions](#results-and-actions)
 
 ## The milter and its surroundings
@@ -48,18 +48,18 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Highest signature | The DKIM2 signature with the highest `i=`, which is the newest one of a message. The next hop compares it with the envelope | [SIG-014](requirements.md#the-next-dkim2-signature) |
 | Prepared signature | A signature that the signer milter begins at the end of the header fields, because the message may need it. It uses the private key only when it picks the signature at the end of the message | [Architecture](../explanation/architecture.md#a-message-in-the-signer-milter) |
 
-## Records and the store
+## The store
 
 | Term | Meaning | Defined in |
 |---|---|---|
-| Record | What the verifier milter stores for one message: the record ID, the time, the results and the original. A line of the log is called an entry, not a record | [ORG-002](requirements.md#original-messages) |
-| Store | The place for the records: a directory or S3-compatible storage. The verifier milter writes to it, and the signer milter reads from it | [STO-001](requirements.md#stores) |
-| S3-compatible storage | Storage with the same API as Amazon S3. It keeps each record as one object in a bucket | [STO-003](requirements.md#stores) |
-| Record ID | The name of a record. It has three parts: the MTA-ID, the queue ID and 26 random characters, which make it unique and impossible to guess | [ORG-003](requirements.md#original-messages) |
-| MTA-ID | The part of a record ID that names the MTA. It keeps the messages of several MTAs apart | [ORG-004](requirements.md#original-messages), [LIM-020](requirements.md#limits) |
+| Store entry | What the verifier milter stores for one message: the Assaytrum ID, the time, the results and the original. The documents always write the name in full, because the log and the DNS cache have entries too. The word "record" alone means a DNS record | [ORG-002](requirements.md#original-messages) |
+| Store | The place for the store entries: a directory or S3-compatible storage. The verifier milter writes to it, and the signer milter reads from it | [STO-001](requirements.md#stores) |
+| S3-compatible storage | Storage with the same API as Amazon S3. It keeps each store entry as one object in a bucket | [STO-003](requirements.md#stores) |
+| Assaytrum ID | The name of a store entry. It has three parts: the MTA-ID, the queue ID and 26 random characters, which make it unique and impossible to guess | [ORG-003](requirements.md#original-messages) |
+| MTA-ID | The part of an Assaytrum ID that names the MTA. It keeps the messages of several MTAs apart | [ORG-004](requirements.md#original-messages), [LIM-020](requirements.md#limits) |
 | Queue ID | The ID that an MTA gives a message in its queue. An MTA can use the same one again later | [ORG-003](requirements.md#original-messages), [LIM-021](requirements.md#limits) |
-| X-Assaytrum-ID | The header field that carries the record ID from the verifier milter to the signer milter | [ORG-005, ORG-006](requirements.md#original-messages) |
-| Kept message | A message that the milter holds in memory or in a temporary file until its end, because it may need the whole message for a record or a comparison | [STO-009](requirements.md#stores), [Architecture](../explanation/architecture.md#kept-messages) |
+| X-Assaytrum-ID | The header field that carries the Assaytrum ID from the verifier milter to the signer milter | [ORG-005, ORG-006](requirements.md#original-messages) |
+| Kept message | A message that the milter holds in memory or in a temporary file until its end, because it may need the whole message for a store entry or a comparison | [STO-009](requirements.md#stores), [Architecture](../explanation/architecture.md#kept-messages) |
 
 ## Results and actions
 

@@ -41,7 +41,7 @@ Each library has one job, and the program connects them:
 |---|---|
 | miltertrum | Speaks the milter protocol, and calls the program for each step of a message |
 | assaytrum | Checks and signs messages. It opens no file and no connection, and leaves each decision to its caller |
-| assaytrum-milter | Decides what happens to a message, answers DNS questions, and stores records |
+| assaytrum-milter | Decides what happens to a message, answers DNS questions, and writes and reads the store entries |
 
 ## One server for all listeners
 
@@ -75,7 +75,7 @@ flowchart TB
         direction TB
         settings["settings"]
         action["action"]
-        record["record"]
+        entry["entry"]
         kept["kept"]
     end
     outer --> roles
@@ -87,17 +87,17 @@ flowchart TB
 | `milter` | Turns the callbacks of miltertrum into calls of a role, and the decision of the role into replies and changes | ROL-001, ENV-003 |
 | `config` | Reads the TOML file and the key files, checks them, and gives `settings` | CFG-001 to CFG-004 |
 | `dns` | The resolver | RSV-001 to RSV-010 |
-| `store` | Reads and writes records in a directory or in S3 | STO-001 to STO-008 |
+| `store` | Reads and writes store entries in a directory or in S3 | STO-001 to STO-008 |
 | `http` | The HTTP client for S3, the Public Suffix List and the metrics | STO-004, LOG-003 |
 | `telemetry` | The log and the metrics | LOG-001 to LOG-003 |
-| `verifier` | Runs the checks on a message, and decides on its record and its header fields | VFY-001 to VFY-005, OUT-001 to OUT-008 |
+| `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-005, OUT-001 to OUT-008 |
 | `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-027 |
 | `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-023 |
 | `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-013 |
-| `record` | The record ID and the format of a record | ORG-002 to ORG-007 |
+| `entry` | The Assaytrum ID and the format of a store entry | ORG-002 to ORG-007 |
 | `kept` | A kept message, in memory or in a temporary file | STO-009 |
 
-`verifier` and `signer` know neither miltertrum nor the network. They reach DNS through assaytrum's `Resolver` trait and records through a trait of their own, which `dns` and `store` implement. Tests can then run a whole message through a role with prepared DNS answers and a store in memory. An exchange of the resolver or the store changes one module.
+`verifier` and `signer` know neither miltertrum nor the network. They reach DNS through assaytrum's `Resolver` trait and store entries through a trait of their own, which `dns` and `store` implement. Tests can then run a whole message through a role with prepared DNS answers and a store in memory. An exchange of the resolver or the store changes one module.
 
 ## A message in the verifier milter
 
@@ -118,15 +118,15 @@ sequenceDiagram
     end
     M->>V: End of the message
     V->>V: Wait for the last answers, pick the action
-    opt The message needs a record
-        V->>S: Record
+    opt The message needs a store entry
+        V->>S: Store entry
     end
     V->>M: Added and deleted header fields, reply
 ```
 
 miltertrum calls the program once for each step, and one connection never runs two calls at the same time. In each call, the verifier milter does three things: it gives the new input to the check, it hands in the DNS answers that have arrived, and it starts a lookup for each new question. The lookups run in tasks of their own, so they go on while the MTA sends the body (VFY-005). assaytrum also has a function that drives a whole check, but that function needs the check for itself until each question has its answer, and the body couldn't arrive in the meantime.
 
-The check needs no copy of the message, because assaytrum hashes each part of the body as it passes. Only a record needs the whole message (ORG-001), and only a message with DKIM2 fields can get one. The verifier milter knows this at the end of the header fields and [keeps](#kept-messages) the message from there on. It learns at the end of the message whether DKIM2 gives PASS, and then writes the record or drops the kept message.
+The check needs no copy of the message, because assaytrum hashes each part of the body as it passes. Only a store entry needs the whole message (ORG-001), and only a message with DKIM2 fields can get one. The verifier milter knows this at the end of the header fields and [keeps](#kept-messages) the message from there on. It learns at the end of the message whether DKIM2 gives PASS, and then writes the store entry or drops the kept message.
 
 ## A message in the signer milter
 
@@ -162,14 +162,14 @@ A role keeps a whole message only in these cases:
 
 | Role | Which messages | Why |
 |---|---|---|
-| Verifier milter | Those with DKIM2 fields | They can need a record |
+| Verifier milter | Those with DKIM2 fields | They can need a store entry |
 | Signer milter | Those that may need the next signature, when the mail type uses full recipes. By default, this is mailing list mail | A recipe has to restore the old body, so both versions are compared line by line |
 
 The MTA sends each part of the body once, so the milter has to keep it as it arrives. A message up to `message_memory` stays in memory, and a larger one goes into a temporary file (STO-009). Most messages then never touch the disk, and a few large ones don't fill the memory.
 
 At the end of the message, its size is known. The signer milter waits until `compare_memory` has room for the original and the changed message, and only then loads both. Because no waiting message holds a part of this memory, two messages can't block each other.
 
-With a directory store, the temporary file of the verifier milter is already in the store under a temporary name, so the record needs no second copy. The results are known only after the last part of the body. The format of a record therefore has the message first and the results after it. The signer milter also reads the header fields of the original faster this way, because they are at the start.
+With a directory store, the temporary file of the verifier milter is already in the store under a temporary name, so the store entry needs no second copy. The results are known only after the last part of the body. The format of a store entry therefore has the message first and the results after it. The signer milter also reads the header fields of the original faster this way, because they are at the start.
 
 ## The resolver
 
@@ -208,7 +208,7 @@ Three parts of the program send HTTP requests, and they share one client:
 
 | Request | When |
 |---|---|
-| Write and read a record in S3 | With an S3 store (STO-003) |
+| Write and read a store entry in S3 | With an S3 store (STO-003) |
 | Download the Public Suffix List | In RFC 7489 mode, at most once a day |
 | Send the metrics | When the operator turns them on (LOG-003) |
 
@@ -246,8 +246,8 @@ A role returns a decision or an error, and `milter` turns each error into a 4xx 
 | Error | Verifier milter | Signer milter |
 |---|---|---|
 | DNS gives no answer | Temporary error of the check (ACT-004, ACT-007) | Asks no DNS question |
-| The store can't be reached | 451, or no record (STO-007) | 451 (STO-008) |
-| The disk for temporary files is full | 451, or no record (STO-007) | 451 (FAI-001) |
+| The store can't be reached | 451, or no store entry (STO-007) | 451 (STO-008) |
+| The disk for temporary files is full | 451, or no store entry (STO-007) | 451 (FAI-001) |
 | A signature can't be made | Makes no signature | The message goes on without it, or is refused (SIG-008, SIG-026) |
 | `message_time` ends | 451 (LIM-004) | 451 (LIM-004) |
 
@@ -271,7 +271,7 @@ Each crate that the program uses is code that somebody else can change, so the p
 | `tokio` | The runtime, on which miltertrum runs too |
 | `toml`, `serde` | The configuration file |
 | `hyper`, `rustls` and their helpers | HTTPS |
-| `getrandom` | Random numbers of the operating system, for record IDs, DNS questions and RSA and ML-DSA signatures |
+| `getrandom` | Random numbers of the operating system, for Assaytrum IDs, DNS questions and RSA and ML-DSA signatures |
 | `tracing`, `tracing-subscriber` | The log |
 | `opentelemetry` with its `sdk` and `otlp` crates | The metrics |
 
