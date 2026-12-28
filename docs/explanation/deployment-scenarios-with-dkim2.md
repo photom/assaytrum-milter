@@ -175,7 +175,7 @@ A changed message gets a second Message-Instance field with a recipe for the cha
 |---|---|---|
 | A header field | A header recipe, which restores the old field | Can stay |
 | The body and the From field | A header and a body recipe, which restore both | An address of the operator (1.7) |
-| Only the body | A null recipe, which says that the old body can't be restored. The operator sets it for the signing domain ([SIG-009](../reference/requirements.md#signing)) | Can stay |
+| Only the body | A null recipe, which says that the old body can't be restored. The signer milter uses it for relayed mail unless the operator turns it off ([SIG-009](../reference/requirements.md#signing)) | Can stay |
 
 A changed body needs a new From field or a null recipe (§11.2). A filter that removes an attachment or rewrites links leaves the From field alone, so it needs the null recipe. A body recipe would put the removed attachment back into the message. The best result with a null recipe is LOCALPASS (§14.1).
 
@@ -434,7 +434,7 @@ sequenceDiagram
 
 §11.2 asks for the new From field because the body changed. The signing domain `company.test` fits it, and DMARC passes too. The recipes restore the old body and the old From field, so the next hop can check the signature of the sender.
 
-When the software adds a footer and keeps the From field of the sender, only a null recipe is possible.
+When the software adds a footer and keeps the From field of the sender, §11.2 allows only a null recipe. Subscribers couldn't check the original message then, so the signer milter uses no null recipe for mailing list mail unless the operator turns it on ([SIG-009](../reference/requirements.md#signing)). Without one, it adds no DKIM2 signature, and the next hop gets FAIL.
 
 ### 1.8 Deliver or forward mail without DKIM2
 
@@ -521,7 +521,7 @@ sequenceDiagram
 
 §12 forbids a DKIM2 signature on such a message, so the verifier milter doesn't store it. The operator sets the action for FAIL and PERMERROR ([ACT-001](../reference/requirements.md#acting-on-the-results)). After TEMPERROR, the sending server tries again ([ACT-004](../reference/requirements.md#acting-on-the-results)).
 
-§12 also forbids a signature after LOCALPASS, unless an arrangement covers it. The verifier milter refuses such a message unless the operator trusts the domain that added the null recipe ([ACT-005](../reference/requirements.md#acting-on-the-results)).
+§12 also forbids a signature after LOCALPASS, unless an arrangement covers it. The verifier milter accepts such a message when the operator trusts the domain that added the null recipe. For other domains, the operator sets the action ([ACT-005](../reference/requirements.md#acting-on-the-results)).
 
 ### 1.11 Deliver or forward mail with an empty MAIL FROM
 
@@ -891,6 +891,8 @@ The new MAIL FROM has to match the recipient `bob@company.test` in the signature
 When the filter changes the message, the signature of the ESP no longer fits, the signer milter can't add another one, and the next hop gets FAIL. The operator then has to keep the filter away from forwarded mail, or agree on `nd=` with the ESP (2.8).
 
 After 1.4, the message has the operator's null recipe. The ESP may sign it only by arrangement (§12), and the best result at the next hop is LOCALPASS.
+
+DMARC can fail at the first MTA when the operator's filter changed the message on its way in (1.3, 1.4). The verifier milter accepts it anyway, because DKIM2 passes and the highest signature is from the operator's own domain ([ACT-012](../reference/requirements.md#acting-on-the-results)).
 
 ### 2.5 Send a bounce that the ESP forwards
 
