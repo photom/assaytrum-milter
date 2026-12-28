@@ -186,7 +186,7 @@ sequenceDiagram
 | ORG-008 | When the message still has the hashes of its highest Message-Instance, the next DKIM2 signature needs no new Message-Instance. Otherwise the signer milter compares the message with the original, as assaytrum's guide [Forward a changed message with DKIM2](https://github.com/photom/assaytrum/blob/main/docs/how-to/forward-a-changed-message.md#compare-two-versions-of-the-message) describes. It finds every change between the two MTAs, so the operator doesn't have to say what a filter does. |
 | ORG-009 | When the original doesn't have the hashes of the highest Message-Instance, assaytrum stops the signing. The signer milter then goes on as in SIG-008. |
 | ORG-010 | The milter keeps a record after its first use, because a list can send one message in many copies. |
-| ORG-011 | The signer milter reads a record only when it is about to add the next DKIM2 signature. |
+| ORG-011 | The signer milter reads a record only for a message that may need the next DKIM2 signature. It decides this at the end of the header fields, when it doesn't know yet whether the body changed. With a null body recipe (SIG-009), it needs only the header fields of the original. |
 
 ### Stores
 
@@ -200,6 +200,7 @@ sequenceDiagram
 | STO-006 | Records expire (`record_lifetime`). The verifier milter deletes expired records from a directory. In S3, the operator sets a lifecycle rule, and a how-to guide shows one. |
 | STO-007 | When the verifier milter can't write a record, it defers the message with 451 4.3.0. The operator can choose to accept the message without a record. |
 | STO-008 | When the signer milter can't reach the store, it defers the message with 451 4.3.0. |
+| STO-009 | When the milter has to keep a whole message until its end, the message stays in memory up to `message_memory` and goes into a temporary file when it is larger. The verifier milter keeps a message for its record, and the signer milter keeps one to compare the bodies. With a directory store, the verifier milter writes the file into the store (STO-002). All other temporary files are in `temp_directory`, and the milter removes the name of such a file right after it opens the file. No file then stays behind when the milter stops early. The verifier milter also deletes temporary files in the store that are older than one day. |
 
 ### Signing
 
@@ -269,9 +270,16 @@ A message that came in with DKIM2 needs another signature when something behind 
 
 | ID | Requirement |
 |---|---|
-| RSV-001 | The milter asks the recursive servers of `/etc/resolv.conf` or the ones that the operator sets. It asks over UDP, and again over TCP when an answer was cut. |
-| RSV-002 | It keeps answers for as long as their TTL allows, up to `dns_cache_count` entries. |
-| RSV-003 | A timeout or SERVFAIL is a temporary failure, and never an empty answer. |
+| RSV-001 | The milter asks the recursive servers of `/etc/resolv.conf` or the ones that the operator sets. It asks each server at most twice, one server after the other. It asks over UDP, and again over TCP when an answer was cut. It doesn't use the search list of `/etc/resolv.conf`, because each name of a check is complete. |
+| RSV-002 | It keeps answers for as long as their TTL allows, up to `dns_cache_count` entries. When CNAME records lead to an answer, the smallest TTL counts. It keeps the answer that a name or a record doesn't exist for the time that the SOA record in the answer gives (RFC 2308 §5), and doesn't keep it without such a record. |
+| RSV-003 | A timeout or SERVFAIL is a temporary failure, and never an empty answer. The milter doesn't keep it. |
+| RSV-004 | An answer counts only when it comes from the address and port that the question went to, reaches the address and port that the question left from, and has the same ID, name, type and class (RFC 5452 §9.1). The milter ignores any other answer and goes on waiting, so that a forged one can't end a lookup. |
+| RSV-005 | Each question over UDP has a random ID and a new socket with a random port from 1,024 to 65,535 (RFC 5452 §9.2). The random numbers come from the operating system. |
+| RSV-006 | When several messages have the same question at the same time, the milter asks it once. If it asked several times, a forged answer would only have to match one of the open questions (RFC 5452 §5). |
+| RSV-007 | After three wrong answers to one question, the milter asks it over TCP, where answers are harder to forge (RFC 5452 §9.3). |
+| RSV-008 | The milter uses and keeps only the records of the name that it asked for, or of a name to which CNAME records in the same answer lead. It ignores all other records (RFC 5452 §6). |
+| RSV-009 | The milter takes at most 1,232 bytes over UDP and says so in the question (EDNS, RFC 6891). A larger answer would travel in fragments, which are easier to forge (RFC 9715). A server that doesn't know EDNS gets the question again without it. |
+| RSV-010 | Somebody who can change the traffic between the milter and the recursive server can still forge answers. The how-to guide therefore recommends a recursive server on the same host that validates DNSSEC. |
 
 ## Non-functional requirements
 
@@ -290,7 +298,7 @@ A message that came in with DKIM2 needs another signature when something behind 
 | ID | Requirement |
 |---|---|
 | PRT-001 | The milter runs as a user of its own without privileges. |
-| PRT-002 | Only that user can read the records in a directory, because they hold whole messages. |
+| PRT-002 | Only that user can read the records in a directory and the temporary files, because they hold whole messages. |
 | PRT-003 | Whoever can write to the store can make the signer milter sign a message that nobody checked. The documents say so and show how to give write access to the verifier milter alone. |
 | PRT-004 | The log holds domains, queue IDs and results. It holds no addresses, no client IP address, no message text, and no random part of a record ID. An operator can turn on traces, which hold header fields. |
 | PRT-005 | The connection to the MTA has no encryption or login. The default listener address is `127.0.0.1`, and the documents say to use a firewall for other addresses. |
@@ -321,8 +329,9 @@ A message that came in with DKIM2 needs another signature when something behind 
 | QLT-002 | CI sends mail through the newest Postfix and Sendmail, built from source, with both roles and the three mail types, and checks the result with assaytrum. |
 | QLT-003 | CI starts the program on the four versions that ENV-001 names for CI. |
 | QLT-004 | Tests of the S3 store run against an S3-compatible server in a container. Test names are under `.test`, and no test needs the internet. |
-| QLT-005 | Parsers of outside input, such as the record ID, record files and S3 answers, have fuzz targets. |
+| QLT-005 | Parsers of outside input, such as the record ID, record files, DNS answers and S3 answers, have fuzz targets. |
 | QLT-006 | The code follows the style and the size limits of assaytrum. |
+| QLT-007 | Tests run the resolver against a DNS server of their own. It sends forged, cut, late and malformed answers, and covers each rule of RSV-001 to RSV-009. |
 
 ## Limits
 
@@ -332,7 +341,7 @@ These are settings with a default and a range. A value outside the range is an e
 |---|---|---|---|---|
 | LIM-001 | `record_size`, bytes of one stored message | 50 MiB | 1 MiB to 1 GiB | The verifier milter checks the message as usual and writes a record without the original. By default, Postfix accepts messages up to 10,240,000 bytes, and Sendmail has no limit |
 | LIM-002 | `record_lifetime` | 14 days | 1 hour to 14 days | The record is deleted. A DKIM2 signature fails 14 days after its time (§14.3), so an older record has no use |
-| LIM-003 | `compare_memory`, bytes of all messages held to compare | 512 MiB | 64 MiB to 64 GiB | The next message waits, and gets a 451 reply when `message_time` ends |
+| LIM-003 | `compare_memory`, bytes of all messages held to compare | 512 MiB | 64 MiB to 64 GiB | The next message waits, and gets a 451 reply when `message_time` ends. A message that needs more than the whole limit goes on as in SIG-008 |
 | LIM-004 | `message_time`, for the end-of-message stage | 120 s | 30 s to 240 s | 451 reply |
 | LIM-005 | `dns_query_time`, for one try | 5 s | 1 s to 30 s | The next server or the next try |
 | LIM-006 | `dns_time`, for all questions of one message | 30 s | 20 s to 120 s | Temporary failure. RFC 7208 §4.6.4 asks for at least 20 s |
@@ -348,6 +357,8 @@ These are settings with a default and a range. A value outside the range is an e
 | LIM-016 | Recipient domains with a new MAIL FROM or `nd=` (SIG-018, SIG-019) | The operator sets them | 0 to 100,000 | An error at the start |
 | LIM-017 | Aliases with several recipients (SIG-006) | The operator sets them | 0 to 100,000 | An error at the start |
 | LIM-018 | Trusted signing domains of other operators (ACT-005) | The operator sets them | 0 to 100,000 | An error at the start |
+| LIM-019 | `dns_lookup_count`, lookups at the same time | 1,000 | 1 to 10,000 | The next lookup waits, and `dns_time` goes on |
+| LIM-023 | `message_memory`, bytes of one kept message in memory (STO-009) | 256 KiB | 0 to 16 MiB | The message goes into a temporary file |
 
 These sizes are fixed:
 

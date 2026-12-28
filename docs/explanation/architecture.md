@@ -1,0 +1,278 @@
+# Architecture
+
+How assaytrum-milter is put together, and why. The rules are in the [requirements](../reference/requirements.md), and IDs such as RSV-004 point there. The [glossary](../reference/glossary.md) explains the milter's own words.
+
+## Contents
+
+- [Overview](#overview)
+- [One server for all listeners](#one-server-for-all-listeners)
+- [Modules](#modules)
+- [A message in the verifier milter](#a-message-in-the-verifier-milter)
+- [A message in the signer milter](#a-message-in-the-signer-milter)
+- [Kept messages](#kept-messages)
+- [The resolver](#the-resolver)
+- [The HTTP client](#the-http-client)
+- [Threads and memory](#threads-and-memory)
+- [Errors](#errors)
+- [Reload and shutdown](#reload-and-shutdown)
+- [Outside crates](#outside-crates)
+
+## Overview
+
+```mermaid
+flowchart LR
+    mta["First or last MTA"] <-->|"milter protocol"| server
+    subgraph process["assaytrum-milter"]
+        server["miltertrum"] --> verifier["Verifier milter"]
+        server --> signer["Signer milter"]
+        verifier --> lib["assaytrum"]
+        signer --> lib
+        verifier --> resolver["Resolver"]
+        verifier --> stores["Store access"]
+        signer --> stores
+    end
+    resolver <-->|"UDP, TCP"| dns["Recursive DNS<br/>server"]
+    stores <-->|"files or HTTPS"| store[("Store")]
+```
+
+Each library has one job, and the program connects them:
+
+| Part | Job |
+|---|---|
+| miltertrum | Speaks the milter protocol, and calls the program for each step of a message |
+| assaytrum | Checks and signs messages. It opens no file and no connection, and leaves each decision to its caller |
+| assaytrum-milter | Decides what happens to a message, answers DNS questions, and stores records |
+
+## One server for all listeners
+
+One process runs one miltertrum `Server` with all its listeners, for both roles (ROL-001). The program looks up the listener by the local address of the connection: first the exact address, then a wildcard address such as `0.0.0.0` with the same port. The listener gives the role and, for the signer milter, the mail type (ROL-005).
+
+A server for each role would also work. But each one would react to `SIGHUP` on its own and read the configuration file at another moment, so one role could take new settings that the other one refused. With one server, a reload succeeds or fails for the whole process (CFG-003).
+
+A miltertrum server asks each MTA for the same list of changes that the milter may make. The first MTA therefore also has to offer a change of MAIL FROM, which only the signer milter uses. Postfix and Sendmail both offer it (ENV-003).
+
+## Modules
+
+The program is one Rust package with a library part, which the tests use, and a small `main`. The modules have three layers, and a module never uses a layer above its own:
+
+```mermaid
+flowchart TB
+    subgraph outer["Connections to the outside"]
+        direction TB
+        milter["milter"]
+        config["config"]
+        dns["dns"]
+        store["store"]
+        http["http"]
+        telemetry["telemetry"]
+    end
+    subgraph roles["Roles"]
+        direction TB
+        verifier["verifier"]
+        signer["signer"]
+    end
+    subgraph core["Shared types and rules"]
+        direction TB
+        settings["settings"]
+        action["action"]
+        record["record"]
+        kept["kept"]
+    end
+    outer --> roles
+    roles --> core
+```
+
+| Module | What it does | Requirements |
+|---|---|---|
+| `milter` | Turns the callbacks of miltertrum into calls of a role, and the decision of the role into replies and changes | ROL-001, ENV-003 |
+| `config` | Reads the TOML file and the key files, checks them, and gives `settings` | CFG-001 to CFG-004 |
+| `dns` | The resolver | RSV-001 to RSV-010 |
+| `store` | Reads and writes records in a directory or in S3 | STO-001 to STO-008 |
+| `http` | The HTTP client for S3, the Public Suffix List and the metrics | STO-004, LOG-003 |
+| `telemetry` | The log and the metrics | LOG-001 to LOG-003 |
+| `verifier` | Runs the checks on a message, and decides on its record and its header fields | VFY-001 to VFY-005, OUT-001 to OUT-008 |
+| `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-027 |
+| `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-023 |
+| `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-013 |
+| `record` | The record ID and the format of a record | ORG-002 to ORG-007 |
+| `kept` | A kept message, in memory or in a temporary file | STO-009 |
+
+`verifier` and `signer` know neither miltertrum nor the network. They reach DNS through assaytrum's `Resolver` trait and records through a trait of their own, which `dns` and `store` implement. Tests can then run a whole message through a role with prepared DNS answers and a store in memory. An exchange of the resolver or the store changes one module.
+
+## A message in the verifier milter
+
+```mermaid
+sequenceDiagram
+    participant M as First MTA
+    participant V as Verifier milter
+    participant D as DNS server
+    participant S as Store
+    M->>V: Client address, HELO, MAIL FROM, RCPT TO, DATA
+    V->>D: Questions of SPF
+    M->>V: Header fields and their end
+    V->>D: Questions of DKIM, DKIM2 and DMARC
+    loop Each part of the body
+        M->>V: Part of the body
+        V->>V: Hash it, take the DNS answers that arrived
+        V->>D: Questions that follow from them
+    end
+    M->>V: End of the message
+    V->>V: Wait for the last answers, pick the action
+    opt The message needs a record
+        V->>S: Record
+    end
+    V->>M: Added and deleted header fields, reply
+```
+
+miltertrum calls the program once for each step, and one connection never runs two calls at the same time. In each call, the verifier milter does three things: it gives the new input to the check, it hands in the DNS answers that have arrived, and it starts a lookup for each new question. The lookups run in tasks of their own, so they go on while the MTA sends the body (VFY-005). assaytrum also has a function that drives a whole check, but that function needs the check for itself until each question has its answer, and the body couldn't arrive in the meantime.
+
+The check needs no copy of the message, because assaytrum hashes each part of the body as it passes. Only a record needs the whole message (ORG-001), and only a message with DKIM2 fields can get one. The verifier milter knows this at the end of the header fields and [keeps](#kept-messages) the message from there on. It learns at the end of the message whether DKIM2 gives PASS, and then writes the record or drops the kept message.
+
+## A message in the signer milter
+
+assaytrum hashes the body for a signature as it passes, and needs the description of all changes before that. The signer milter has to begin a signature at the end of the header fields. It knows the mail type, the envelope and the header fields then, but not whether the body changed.
+
+It therefore prepares each signature that the message may need, and picks one at the end. A second prepared signature costs a second hash of the body. The signer milter uses the private key only for a signature that it picks.
+
+| Known at the end of the header fields | What the signer milter does | At the end of the message |
+|---|---|---|
+| The message gets no signature (SIG-023, SIG-025) | Tells the MTA to skip the body | Deletes X-Assaytrum-ID fields |
+| The message gets a first signature or only DKIM (SIG-002, SIG-022, SIG-023) | Prepares these signatures | Adds them |
+| It may need the next signature, and its mail type uses null body recipes (SIG-009) | Reads the header fields of the original, and prepares two signatures: one for an unchanged body, and one with a null body recipe | Picks one, or none |
+| It may need the next signature, and its mail type uses full recipes | [Keeps](#kept-messages) the message | Compares it with the original, and then signs it |
+
+In the third row, the signature for an unchanged body shows which case it is, because assaytrum stops it when the body no longer has the hashes of the highest Message-Instance:
+
+```mermaid
+flowchart TD
+    start(["End of the message"]) --> body(["Did assaytrum stop<br/>the signature for an<br/>unchanged body?"])
+    body -->|"Yes"| null["Use the one with<br/>the null body recipe"]
+    body -->|"No"| rest(["Do the header fields<br/>and the envelope still fit<br/>the highest signature?"])
+    rest -->|"Yes"| none["Add nothing<br/>(SIG-014)"]
+    rest -->|"No"| plain["Use the one for an<br/>unchanged body"]
+```
+
+When the highest signature has `nd=`, the signer milter adds the next one also to an unchanged message (SIG-024). It prepares the DKIM signature that goes with the next signature (SIG-021) in the same way.
+
+Mail to a cloud mailbox normally has no change (1.2). The signer milter still reads the original's header fields for it, because it can't wait until it knows whether the body changed (ORG-011).
+
+## Kept messages
+
+A role keeps a whole message only in these cases:
+
+| Role | Which messages | Why |
+|---|---|---|
+| Verifier milter | Those with DKIM2 fields | They can need a record |
+| Signer milter | Those that may need the next signature, when the mail type uses full recipes. By default, this is mailing list mail | A recipe has to restore the old body, so both versions are compared line by line |
+
+The MTA sends each part of the body once, so the milter has to keep it as it arrives. A message up to `message_memory` stays in memory, and a larger one goes into a temporary file (STO-009). Most messages then never touch the disk, and a few large ones don't fill the memory.
+
+At the end of the message, its size is known. The signer milter waits until `compare_memory` has room for the original and the changed message, and only then loads both. Because no waiting message holds a part of this memory, two messages can't block each other.
+
+With a directory store, the temporary file of the verifier milter is already in the store under a temporary name, so the record needs no second copy. The results are known only after the last part of the body. The format of a record therefore has the message first and the results after it. The signer milter also reads the header fields of the original faster this way, because they are at the start.
+
+## The resolver
+
+The milter has a resolver of its own. It asks the recursive servers of the operator, and doesn't look for the authoritative servers of a domain. It needs only five types of records and leaves DNSSEC to the recursive server. The crate for this, `hickory-resolver` 0.26.4, would add 57 crates to the program. With its own resolver, the milter also has to keep out forged answers itself. RSV-004 to RSV-009 say how, and tests with forged answers cover each rule (QLT-007).
+
+```mermaid
+flowchart TD
+    q(["Question of a check"]) --> cache(["In the cache?"])
+    cache -->|"Yes"| done["Answer"]
+    cache -->|"No"| running(["Does a lookup for it<br/>run already?"])
+    running -->|"Yes"| wait["Wait for that lookup"]
+    running -->|"No"| udp["Ask over UDP, from<br/>a new socket with<br/>a random port"]
+    wait --> done
+    udp --> match(["Does an answer<br/>match the question?"])
+    match -->|"Yes"| cut(["Was it cut?"])
+    match -->|"No, less than<br/>three wrong ones"| udpwait["Go on waiting"]
+    udpwait --> match
+    match -->|"Three wrong ones"| tcp["Ask over TCP"]
+    match -->|"SERVFAIL, or<br/>none in time"| next["Next try, or a<br/>temporary failure"]
+    cut -->|"Yes"| tcp
+    cut -->|"No"| keep["Keep it for its TTL"]
+    tcp -->|"Answer"| keep
+    tcp -->|"SERVFAIL, or<br/>no answer"| next
+    keep --> done
+```
+
+A lookup belongs to no message. When a message ends early, its lookups go on for the other messages that wait for them, and their answers go into the cache.
+
+DKIM2 makes TCP more common than before. The key record of an `mldsa44` key has 1,752 characters of base64, so its answer never fits into the 1,232 bytes that the milter takes over UDP.
+
+None of these rules help against somebody who can change the traffic between the milter and the recursive server. For this reason, the how-to guide recommends a recursive server on the same host (RSV-010).
+
+## The HTTP client
+
+Three parts of the program send HTTP requests, and they share one client:
+
+| Request | When |
+|---|---|
+| Write and read a record in S3 | With an S3 store (STO-003) |
+| Download the Public Suffix List | In RFC 7489 mode, at most once a day |
+| Send the metrics | When the operator turns them on (LOG-003) |
+
+The client is `hyper`, with `rustls` for HTTPS, so the program needs no OpenSSL (PKG-002). It trusts the certificates that the operating system trusts. It uses plain HTTP only for S3 where the operator allows it (STO-004), and for a metrics collector whose address begins with `http://`.
+
+The milter signs the S3 requests with its own code. It writes one object and reads one object, and needs none of the other functions of S3. On top of `hyper` and `rustls`, which add 18 crates, this takes no further crate. The SDK of AWS adds 117 crates, and `object_store` adds 86.
+
+## Threads and memory
+
+The program runs on Tokio with one worker thread for each processor core. Each connection is one task, and so is each DNS lookup.
+
+| Work | Where |
+|---|---|
+| Hashing a part of the body, and verifying signatures | In the task of the connection. The MTA sends at most 65,535 bytes at once, so each step is short |
+| Comparing two messages, signing, and reading and writing files | On Tokio's threads for blocking work, so that they don't hold up other connections |
+
+assaytrum needs up to 576 KiB of free stack for an `mldsa44` key ([Stack of the calling thread](https://github.com/photom/assaytrum/blob/main/docs/reference/design/concurrency.md#stack-of-the-calling-thread)). The program leaves the stack of its threads at the 2 MiB that Rust gives them.
+
+These limits bound the memory:
+
+| What | Limit |
+|---|---|
+| The header fields of one message | `header_section_size` of assaytrum |
+| One kept message | `message_memory` |
+| The messages that are being compared | `compare_memory`, for the whole process |
+| The answers of DNS | `dns_cache_count` |
+| The number of messages at the same time | `max_connections` |
+
+With the default values, 10,000 connections that all keep a message at the same time need about 2.4 GiB for `message_memory`.
+
+## Errors
+
+A role returns a decision or an error, and `milter` turns each error into a 4xx reply (FAI-001). It doesn't hand the error to miltertrum, because miltertrum would close the connection, and the settings of the MTA would then decide about the message.
+
+| Error | Verifier milter | Signer milter |
+|---|---|---|
+| DNS gives no answer | Temporary error of the check (ACT-004, ACT-007) | Asks no DNS question |
+| The store can't be reached | 451, or no record (STO-007) | 451 (STO-008) |
+| The disk for temporary files is full | 451, or no record (STO-007) | 451 (FAI-001) |
+| A signature can't be made | Makes no signature | The message goes on without it, or is refused (SIG-008, SIG-026) |
+| `message_time` ends | 451 (LIM-004) | 451 (LIM-004) |
+
+While the milter waits at the end of a message, it tells the MTA that it still works (`SMFIR_PROGRESS`). Otherwise a shorter timeout of Sendmail (`R`) would end the wait.
+
+## Reload and shutdown
+
+On `SIGHUP`, miltertrum calls the loader of the program. The loader reads the file and the keys and checks them. miltertrum then publishes the new settings, or keeps the old ones after an error. An SMTP session takes the settings at its start and keeps them until its end, so a message never sees two versions. When a reload removes a listener, a new session on a connection that is still open gets a 451 reply.
+
+The cache of the resolver survives a reload, unless the DNS servers change.
+
+On `SIGTERM`, miltertrum takes no new connection and waits for the messages in progress (FAI-004). Lookups and kept messages end with the process.
+
+## Outside crates
+
+Each crate that the program uses is code that somebody else can change, so the program uses few of them:
+
+| Crates | For |
+|---|---|
+| `miltertrum`, `assaytrum` | The milter protocol, and checks and signatures |
+| `tokio` | The runtime, on which miltertrum runs too |
+| `toml`, `serde` | The configuration file |
+| `hyper`, `rustls` and their helpers | HTTPS |
+| `getrandom` | Random numbers of the operating system, for record IDs, DNS questions and RSA and ML-DSA signatures |
+| `tracing`, `tracing-subscriber` | The log |
+| `opentelemetry` with its `sdk` and `otlp` crates | The metrics |
+
+The program has its own code for DNS, for the requests to S3 and for the Public Suffix List, because it needs only a small part of what the crates for them offer.
