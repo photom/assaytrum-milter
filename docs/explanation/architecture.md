@@ -1,6 +1,6 @@
 # Architecture
 
-How assaytrum-milter is put together, and why. The rules are in the [requirements](../reference/requirements.md), and IDs such as RSV-004 point there. The [glossary](../reference/glossary.md) explains the milter's own words.
+How assaytrum-milter is put together. The rules are in the [requirements](../reference/requirements.md), and IDs such as RSV-004 point there. The [architecture decision records](../adr/README.md) hold the options that were weighed for each decision. The [glossary](../reference/glossary.md) explains the milter's own words.
 
 ## Contents
 
@@ -45,9 +45,7 @@ Each library has one job, and the program connects them:
 
 ## One server for all listeners
 
-One process runs one miltertrum `Server` with all its listeners, for both roles (ROL-001). The program looks up the listener by the local address of the connection: first the exact address, then a wildcard address such as `0.0.0.0` with the same port. The listener gives the role and, for the signer milter, the mail type (ROL-005).
-
-A server for each role would also work. But each one would react to `SIGHUP` on its own and read the configuration file at another moment, so one role could take new settings that the other one refused. With one server, a reload succeeds or fails for the whole process (CFG-003).
+One process runs one miltertrum `Server` with all its listeners, for both roles (ROL-001, [ADR 0006](../adr/0006-one-server-runs-the-listeners-of-both-roles.md)). A reload therefore succeeds or fails for the whole process (CFG-003). The program looks up the listener by the local address of the connection: first the exact address, then a wildcard address such as `0.0.0.0` with the same port. The listener gives the role and, for the signer milter, the mail type (ROL-005).
 
 A miltertrum server asks each MTA for the same list of changes that the milter may make. The first MTA therefore also has to offer a change of MAIL FROM, which only the signer milter uses. Postfix and Sendmail both offer it (ENV-003).
 
@@ -124,7 +122,7 @@ sequenceDiagram
     V->>M: Added and deleted header fields, reply
 ```
 
-miltertrum calls the program once for each step, and one connection never runs two calls at the same time. In each call, the verifier milter does three things: it gives the new input to the check, it hands in the DNS answers that have arrived, and it starts a lookup for each new question. The lookups run in tasks of their own, so they go on while the MTA sends the body (VFY-005). assaytrum also has a function that drives a whole check, but that function needs the check for itself until each question has its answer, and the body couldn't arrive in the meantime.
+miltertrum calls the program once for each step, and one connection never runs two calls at the same time. In each call, the verifier milter does three things: it gives the new input to the check, it hands in the DNS answers that have arrived, and it starts a lookup for each new question. The lookups run in tasks of their own, so they go on while the MTA sends the body (VFY-005, [ADR 0002](../adr/0002-the-verifier-milter-drives-each-check-itself-and-runs-the-lookups-in-tasks-of-their-own.md)).
 
 The check needs no copy of the message, because assaytrum hashes each part of the body as it passes. Only a store entry needs the whole message (ORG-001), and only a message with DKIM2 fields can get one. The verifier milter knows this at the end of the header fields and [keeps](#kept-messages) the message from there on. It learns at the end of the message whether DKIM2 gives PASS, and then writes the store entry or drops the kept message.
 
@@ -132,7 +130,7 @@ The check needs no copy of the message, because assaytrum hashes each part of th
 
 assaytrum hashes the body for a signature as it passes, and needs the description of all changes before that. The signer milter has to begin a signature at the end of the header fields. It knows the mail type, the envelope and the header fields then, but not whether the body changed.
 
-It therefore prepares each signature that the message may need, and picks one at the end. A second prepared signature costs a second hash of the body. The signer milter uses the private key only for a signature that it picks.
+It therefore prepares each signature that the message may need, and picks one at the end ([ADR 0005](../adr/0005-the-signer-milter-prepares-the-signatures-that-a-message-may-need-and-picks-one-at-the-end.md)). A second prepared signature costs a second hash of the body. The signer milter uses the private key only for a signature that it picks.
 
 | Known at the end of the header fields | What the signer milter does | At the end of the message |
 |---|---|---|
@@ -165,7 +163,7 @@ A role keeps a whole message only in these cases:
 | Verifier milter | Those with DKIM2 fields | They can need a store entry |
 | Signer milter | Those that may need the next signature, when the mail type uses full recipes. By default, this is mailing list mail | A recipe has to restore the old body, so both versions are compared line by line |
 
-The MTA sends each part of the body once, so the milter has to keep it as it arrives. A message up to `message_memory` stays in memory, and a larger one goes into a temporary file (STO-009). Most messages then never touch the disk, and a few large ones don't fill the memory.
+The MTA sends each part of the body once, so the milter has to keep it as it arrives. A message up to `message_memory` stays in memory, and a larger one goes into a temporary file (STO-009, [ADR 0004](../adr/0004-a-kept-message-is-in-memory-up-to-a-limit-and-in-a-temporary-file-above-it.md)). Most messages then never touch the disk, and a few large ones don't fill the memory.
 
 At the end of the message, its size is known. The signer milter waits until `compare_memory` has room for the original and the changed message, and only then loads both. Because no waiting message holds a part of this memory, two messages can't block each other.
 
@@ -173,7 +171,7 @@ With a directory store, the temporary file of the verifier milter is already in 
 
 ## The resolver
 
-The milter has a resolver of its own. It asks the recursive servers of the operator, and doesn't look for the authoritative servers of a domain. It needs only five types of records and leaves DNSSEC to the recursive server. The crate for this, `hickory-resolver` 0.26.4, would add 57 crates to the program. With its own resolver, the milter also has to keep out forged answers itself. RSV-004 to RSV-009 say how, and tests with forged answers cover each rule (QLT-007).
+The milter has a resolver of its own ([ADR 0001](../adr/0001-the-milter-answers-dns-questions-with-a-resolver-of-its-own.md)). It asks the recursive servers of the operator, and doesn't look for the authoritative servers of a domain. It asks for A, AAAA, MX, PTR and TXT records, and leaves DNSSEC to the recursive server. RSV-004 to RSV-009 say how it keeps out forged answers, and tests cover these rules (QLT-007).
 
 ```mermaid
 flowchart TD
@@ -214,7 +212,7 @@ Three parts of the program send HTTP requests, and they share one client:
 
 The client is `hyper`, with `rustls` for HTTPS, so the program needs no OpenSSL (PKG-002). It trusts the certificates that the operating system trusts. It uses plain HTTP only for S3 where the operator allows it (STO-004), and for a metrics collector whose address begins with `http://`.
 
-The milter signs the S3 requests with its own code. It writes one object and reads one object, and needs none of the other functions of S3. On top of `hyper` and `rustls`, which add 18 crates, this takes no further crate. The SDK of AWS adds 117 crates, and `object_store` adds 86.
+The milter signs the S3 requests with its own code ([ADR 0003](../adr/0003-the-milter-sends-s3-requests-with-hyper-and-rustls-and-signs-them-itself.md)). It writes a store entry with one request and reads it with one request, and uses no other function of S3.
 
 ## Threads and memory
 
@@ -273,6 +271,6 @@ Each crate that the program uses is code that somebody else can change, so the p
 | `hyper`, `rustls` and their helpers | HTTPS |
 | `getrandom` | Random numbers of the operating system, for Assaytrum IDs, DNS questions and RSA and ML-DSA signatures |
 | `tracing`, `tracing-subscriber` | The log |
-| `opentelemetry` with its `sdk` and `otlp` crates | The metrics |
+| `opentelemetry` with its `sdk` and `otlp` crates | The metrics ([ADR 0007](../adr/0007-the-metrics-go-out-through-the-crates-of-opentelemetry.md)) |
 
-The program has its own code for DNS, for the requests to S3 and for the Public Suffix List, because it needs only a small part of what the crates for them offer.
+The program has its own code for DNS ([ADR 0001](../adr/0001-the-milter-answers-dns-questions-with-a-resolver-of-its-own.md)), for the requests to S3 ([ADR 0003](../adr/0003-the-milter-sends-s3-requests-with-hyper-and-rustls-and-signs-them-itself.md)) and for the Public Suffix List.
