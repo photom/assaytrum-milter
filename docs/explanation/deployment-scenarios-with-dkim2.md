@@ -135,7 +135,7 @@ For the test, the operator forwards a message with DKIM2 to a mailbox at the dom
 
 A domain can start to check DKIM2 before the operator adds it to the list. Forwards with DKIM2 then get FAIL there, because the new recipient doesn't match the signature of the sender (§14.4), and the domain may refuse them. The bounce goes to the outside sender, and the operator only sees the 5xx reply in the log of the last MTA. Such a reply is a reason to test the domain.
 
-An operator that wants no list can rewrite MAIL FROM for every forward, for example with a program for the Sender Rewriting Scheme (SRS). The program writes the address of the outside sender into the new MAIL FROM, so that it can send a bounce back to that sender ([RFC 7208, Appendix D.2](https://www.rfc-editor.org/rfc/rfc7208#appendix-D.2)). For a message with DKIM2, this bounce fails the check at the outside sender: the highest signature in the returned message is the operator's, and the check asks for one of the sender's own (§16.4). These bounces stay with the operator.
+An operator that wants no list can rewrite MAIL FROM for every forward, for example with a program for the Sender Rewriting Scheme (SRS). The program writes the address of the outside sender into the new MAIL FROM, so that it can send a bounce back to that sender ([RFC 7208, Appendix D.2](https://www.rfc-editor.org/rfc/rfc7208#appendix-D.2)). For a message with DKIM2, this bounce fails the check at the outside sender: the highest signature in the returned message is the operator's, and the check asks for one of the sender's own (§16.4). The outside sender may refuse such a bounce.
 
 ### Prepare for the bounces
 
@@ -145,6 +145,8 @@ After a rewrite, the operator gets the bounces that would otherwise go to the ou
 - The next hop accepts the message and can't deliver it later. Its bounce then comes from the Internet to the first MTA (1.17).
 
 The outside sender hears nothing of the failure. The draft allows the operator to pass a bounce on (§16.3). This is out of scope, because the operator would have to take its own signature and changes out of the message inside the bounce, and assaytrum reads no MIME structure.
+
+With [SRS](#forwards-during-the-migration), the program sends the bounces of forwards back instead, and the operator needs no mailbox for them.
 
 The operator prepares for these bounces before it turns on the rewriting:
 
