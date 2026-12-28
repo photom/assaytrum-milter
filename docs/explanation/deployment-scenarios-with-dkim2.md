@@ -1149,7 +1149,7 @@ The mail server has to write an address of `company.test` into the From field of
 
 A bounce gets its first DKIM2 signature in the name of the domain in its From field. It reaches the signer milter [as without DKIM2](deployment-scenarios-without-dkim2.md#hard-bounces-and-the-signer-milter). The bounces of Sendmail don't reach it and leave without a signature, although §16.2 says that a bounce MUST have a DKIM2 signature.
 
-§16.2 asks that the signing domain match the domain that the refused message was sent to. The receiver of the bounce can then check that the right system wrote it (§16.4). An MTA uses one From domain for all its bounces, so an operator with several unrelated domains can fulfil this for one of them per MTA. Bounces for the other domains still have a valid signature, but the receiver can't authenticate them as bounces.
+§16.2 says that the signing domain MUST match the domain that the refused message was sent to. The receiver of the bounce can then check that the right system wrote it (§16.4). The bounces with "No" in the [table of bounces](#all-scenarios) don't follow this, because the last MTA has no key for the domain of the next hop. An MTA uses one From domain for all its bounces, so an operator with several unrelated domains can fulfil this for one of them per MTA. Bounces for the other domains still have a valid signature, but the receiver can't authenticate them as bounces.
 
 §16.4 also compares the returned message with the hashes in its highest Message-Instance field. When a filter changed the message and no signature describes the change, the bounce fails this check, and the outside sender may refuse it. This happens to a changed message in three situations:
 
