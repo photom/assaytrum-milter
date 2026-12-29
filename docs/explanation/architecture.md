@@ -91,7 +91,7 @@ flowchart TB
 | `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-005, OUT-001 to OUT-008 |
 | `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-027 |
 | `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-023 |
-| `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-013 |
+| `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-014 |
 | `entry` | The Assaytrum ID and the format of a store entry | ORG-002 to ORG-007 |
 | `kept` | A kept message, in memory or in a temporary file | STO-009 |
 
@@ -257,7 +257,7 @@ A role returns a decision or an error, and `milter` turns each error into a 4xx 
 
 | Error | Verifier milter | Signer milter |
 |---|---|---|
-| DNS gives no answer | Temporary error of the check (ACT-004, ACT-007) | Asks no DNS question |
+| DNS gives no answer | Temporary error of the check (ACT-004, ACT-007, ACT-014) | Asks no DNS question |
 | The store can't be reached | 451, or no store entry (STO-007) | 451, only for a message that needs the next signature (ORG-011, STO-008) |
 | The disk for temporary files is full | 451, or no store entry (STO-007) | 451 (FAI-001) |
 | A signature can't be made | Makes no signature | The message goes on without it, or is refused (SIG-008, SIG-026) |

@@ -11,6 +11,18 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0005](0005-the-signer-milter-prepares-the-signatures-that-a-message-may-need-and-picks-one-at-the-end.md) | The signer milter prepares the signatures that a message may need, and picks one at the end | Accepted |
 | [0006](0006-one-server-runs-the-listeners-of-both-roles.md) | One server runs the listeners of both roles | Accepted |
 | [0007](0007-the-metrics-go-out-through-the-crates-of-opentelemetry.md) | The metrics go out through the crates of OpenTelemetry | Accepted |
+| [0008](0008-the-signer-milter-finds-the-original-by-an-assaytrum-id-with-a-random-part-in-an-x-header-field.md) | The signer milter finds the original by an Assaytrum ID with a random part, in an `X-` header field | Accepted |
+| [0009](0009-the-signer-milter-recognizes-the-users-mail-by-the-dkim-result-in-authentication-results.md) | The signer milter recognizes the users' mail by the DKIM result in Authentication-Results | Accepted |
+| [0010](0010-the-listener-gives-the-mail-type.md) | The listener gives the mail type | Accepted |
+| [0011](0011-the-mta-splits-relayed-mail-by-recipient-domain-and-the-signer-milter-refuses-mixed-recipients-with-452.md) | The MTA splits relayed mail by recipient domain, and the signer milter refuses mixed recipients with 452 | Accepted |
+| [0012](0012-the-signer-milter-counts-recipients-for-exploded-and-the-operator-lists-only-aliases-whose-copies-leave-separately.md) | The signer milter counts recipients for `exploded`, and the operator lists only aliases whose copies leave separately | Accepted |
+| [0013](0013-the-signer-milter-rewrites-mail-from-for-changed-mail-to-cloud-mailboxes-and-uses-nd-only-by-arrangement.md) | The signer milter rewrites MAIL FROM for changed mail to cloud mailboxes, and uses `nd=` only by arrangement | Accepted |
+| [0014](0014-a-forward-gets-a-signature-only-with-dkim2-and-the-mtas-write-its-mail-from.md) | A forward gets a signature only with DKIM2, and the MTAs write its MAIL FROM | Accepted |
+| [0015](0015-the-operator-turns-null-body-recipes-on-or-off-for-each-mail-type.md) | The operator turns null body recipes on or off for each mail type | Accepted |
+| [0016](0016-the-milter-accepts-mail-by-default-and-the-operator-sets-the-actions.md) | The milter accepts mail by default, and the operator sets the actions | Accepted |
+| [0017](0017-only-the-highest-dkim2-signature-can-turn-off-the-actions-for-spf-and-dmarc.md) | Only the highest DKIM2 signature can turn off the actions for SPF and DMARC | Accepted |
+| [0018](0018-the-verifier-milter-defers-a-message-when-a-temporary-error-hides-a-result-that-matters.md) | The verifier milter defers a message when a temporary error hides a result that matters | Accepted |
+| [0019](0019-the-milter-reads-the-public-suffix-list-with-its-own-code.md) | The milter reads the Public Suffix List with its own code | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.
