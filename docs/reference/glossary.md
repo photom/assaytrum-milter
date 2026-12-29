@@ -70,4 +70,4 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Action | What the verifier milter does with a message after an outcome: accept, quarantine or reject | [ACT-002](requirements.md#acting-on-the-results) |
 | Effective policy | The DMARC policy by which the verifier milter picks the action. It is the published one, or one level below when the domain is in test mode | [ACT-008](requirements.md#acting-on-the-results) |
 | Accept | Let the message go on to its recipients, with the results in the Authentication-Results field | [ACT-003](requirements.md#acting-on-the-results) |
-| Temporary error | A check that couldn't finish, for example because DNS didn't answer. SPF and DMARC call it `temperror`, and DKIM2 calls it TEMPERROR. It is neither a pass nor a fail | [ACT-004, ACT-007](requirements.md#acting-on-the-results) |
+| Temporary error | A check that couldn't finish, for example because DNS didn't answer. SPF and DMARC call it `temperror`, and DKIM2 calls it TEMPERROR. It is neither a pass nor a fail | [ACT-004, ACT-007, ACT-014](requirements.md#acting-on-the-results) |
