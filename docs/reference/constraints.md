@@ -26,7 +26,7 @@ It depends on the published `assaytrum` crate, never on its internals.
 | Answers to DNS questions | The resolver of the milter ([RSV-001](requirements.md#dns)) | [STR-003](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#all-io-goes-through-the-caller) |
 | The verification time | The time at which the message was received | [TIM-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#the-verification-time) |
 | A signer | It signs with the keys of the milter | [SGN-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/signers.md#the-signer) |
-| Answers to public suffix questions, in RFC 7489 mode | From the Public Suffix List. The milter parses it with its own code and no third-party crate, to keep its supply chain small. It reloads the list while it runs, and downloads it at most once a day, as [publicsuffix.org](https://publicsuffix.org/list/) asks | [DMC-010](https://github.com/photom/assaytrum/blob/main/docs/reference/design/dmarc.md#public-suffixes) |
+| Answers to public suffix questions, in RFC 7489 mode | From the Public Suffix List. The milter parses it with its own code ([ADR 0019](../adr/0019-the-milter-reads-the-public-suffix-list-with-its-own-code.md)). It reloads the list while it runs, and downloads it at most once a day, as [publicsuffix.org](https://publicsuffix.org/list/) asks | [DMC-010](https://github.com/photom/assaytrum/blob/main/docs/reference/design/dmarc.md#public-suffixes) |
 | The ID of the message | The queue ID of the MTA, so that the log of the MTA, the log of the milter and the events of assaytrum join on one ID | [TRC-014](https://github.com/photom/assaytrum/blob/main/docs/reference/trace-format.md#events) |
 
 ## Settings
