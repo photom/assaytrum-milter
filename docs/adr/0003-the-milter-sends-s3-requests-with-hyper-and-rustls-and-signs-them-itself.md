@@ -18,9 +18,14 @@ Each option adds crates to about 99 that the program needs in any case:
 - (b) `object_store` 0.14.3: 86 crates.
 - (c) The SDK of AWS, `aws-sdk-s3` 1.167.0: 117 crates.
 
+`rustls` leaves the cryptography to another crate. It has built-in support for two, and option (a) adds 18 crates with either of them:
+
+- `aws-lc-rs`, the default of `rustls`. Its last release was 1.20.0 on 2026-12-12.
+- `ring`. Its last release was 0.17.14 on 2025-03-11.
+
 ## Decision
 
-Option (a). One client in the module `http` sends all HTTP requests of the program.
+Option (a) with `aws-lc-rs`, because it is the default and gets regular releases. One client in the module `http` sends all HTTP requests of the program.
 
 Option (b) supports the stores of several cloud providers, and the milter supports only those with the API of S3. Option (c) can also get credentials from AWS itself, but the milter reads them from a file.
 
@@ -34,6 +39,7 @@ Positive:
 Negative:
 
 - The signing code and the reading of S3 answers are the milter's own. They need tests against an S3-compatible server (QLT-004), and the answers need a fuzz target (QLT-005).
+- The program contains the C code of `aws-lc-rs`, so its build needs a C compiler, and its licenses belong to the license texts of a release (PKG-006).
 - On a host at AWS, the milter can't get the credentials of an IAM role. The operator puts credentials into a file.
 
 ## References

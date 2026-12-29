@@ -132,14 +132,18 @@ assaytrum hashes the body for a signature as it passes, and needs the descriptio
 
 It therefore prepares each signature that the message may need, and picks one at the end ([ADR 0005](../adr/0005-the-signer-milter-prepares-the-signatures-that-a-message-may-need-and-picks-one-at-the-end.md)). A second prepared signature costs a second hash of the body. The signer milter uses the private key only for a signature that it picks.
 
+When a message may need the next DKIM2 signature, the signer milter first finds out whether the header fields changed. It runs a signing over the header fields alone, with an empty body and a null body recipe. assaytrum stops this signing with `RevisionMismatch` when the header fields no longer have the hash of the highest Message-Instance.
+
 | Known at the end of the header fields | What the signer milter does | At the end of the message |
 |---|---|---|
 | The message gets no signature (SIG-023, SIG-025) | Tells the MTA to skip the body | Deletes X-Assaytrum-ID fields |
 | The message gets a first signature or only DKIM (SIG-002, SIG-022, SIG-023) | Prepares these signatures | Adds them |
-| It may need the next signature, and its mail type uses null body recipes (SIG-009) | Reads the header fields of the original, and prepares two signatures: one for an unchanged body, and one with a null body recipe | Picks one, or none |
-| It may need the next signature, and its mail type uses full recipes | [Keeps](#kept-messages) the message | Compares it with the original, and then signs it |
+| It may need the next signature, and its header fields didn't change | Prepares two signatures: one for an unchanged body, and one with a null body recipe (SIG-009) | Picks one, or none. Reads the store entry only when it picks one (ORG-011) |
+| It needs the next signature, because its header fields changed | Reads the header fields of the original, and prepares the same two signatures with recipes for the header fields | Picks one |
 
-In the third row, the signature for an unchanged body shows which case it is, because assaytrum stops it when the body no longer has the hashes of the highest Message-Instance:
+When the mail type uses full recipes, the signer milter [keeps](#kept-messages) the message instead of preparing a signature with a null body recipe. If the header fields or the body changed, it compares the message with the original at the end, and then signs it.
+
+At the end of the message, the signature for an unchanged body shows whether the body changed, because assaytrum stops it when the body no longer has the hash of the highest Message-Instance:
 
 ```mermaid
 flowchart TD
@@ -148,11 +152,17 @@ flowchart TD
     body -->|"No"| rest(["Do the header fields<br/>and the envelope still fit<br/>the highest signature?"])
     rest -->|"Yes"| none["Add nothing<br/>(SIG-014)"]
     rest -->|"No"| plain["Use the one for an<br/>unchanged body"]
+    null --> entry(["Is there a store entry<br/>for the message?<br/>(ORG-009)"])
+    plain --> entry
+    entry -->|"Yes"| add["Add the signature"]
+    entry -->|"No"| without["The message goes on<br/>without it (SIG-008)"]
 ```
 
 When the highest signature has `nd=`, the signer milter adds the next one also to an unchanged message (SIG-024). It prepares the DKIM signature that goes with the next signature (SIG-021) in the same way.
 
-Mail to a cloud mailbox normally has no change (1.2). The signer milter still reads the original's header fields for it, because it can't wait until it knows whether the body changed (ORG-011).
+Mail to a cloud mailbox normally has no change (1.2). The signer milter then doesn't read the store, so this mail also passes when the store can't be reached.
+
+The operator can't add a signature to mail that a cloud ESP forwards and signs (2.4). Its MAIL FROM doesn't match a recipient in the highest signature, and assaytrum stops each signing with `CustodyBroken`, whether the message changed or not. The signer milter then looks for changes with a signing whose MAIL FROM and signing domain fit the highest signature. It never adds that signature to the message.
 
 ## Kept messages
 
@@ -161,13 +171,15 @@ A role keeps a whole message only in these cases:
 | Role | Which messages | Why |
 |---|---|---|
 | Verifier milter | Those with DKIM2 fields | They can need a store entry |
-| Signer milter | Those that may need the next signature, when the mail type uses full recipes. By default, this is mailing list mail | A recipe has to restore the old body, so both versions are compared line by line |
+| Signer milter | Those that may need the next signature, when the mail type uses full recipes. By default, this is mailing list mail | A recipe has to restore the old body, so changed messages are compared line by line with the original |
 
 The MTA sends each part of the body once, so the milter has to keep it as it arrives. A message up to `message_memory` stays in memory, and a larger one goes into a temporary file (STO-009, [ADR 0004](../adr/0004-a-kept-message-is-in-memory-up-to-a-limit-and-in-a-temporary-file-above-it.md)). Most messages then never touch the disk, and a few large ones don't fill the memory.
 
-At the end of the message, its size is known. The signer milter waits until `compare_memory` has room for the original and the changed message, and only then loads both. Because no waiting message holds a part of this memory, two messages can't block each other.
+At the end of the message, its size and its number of lines are known. The store entry gives both for the original. The signer milter waits until `compare_memory` has room for the two messages and for the index of their lines that assaytrum makes (LIM-003), and only then loads them. Because no waiting message holds a part of this memory, two messages can't block each other.
 
-With a directory store, the temporary file of the verifier milter is already in the store under a temporary name, so the store entry needs no second copy. The results are known only after the last part of the body. The format of a store entry therefore has the message first and the results after it. The signer milter also reads the header fields of the original faster this way, because they are at the start.
+With a directory store, the temporary file of the verifier milter is already in the store under a temporary name, so the store entry needs no second copy. All other temporary files are in `temp_directory`, which is on the disk by default.
+
+The results are known only after the last part of the body. The format of a store entry therefore has the message first and the results after it. The signer milter also reads the header fields of the original faster this way, because they are at the start.
 
 ## The resolver
 
@@ -186,13 +198,15 @@ flowchart TD
     match -->|"No, less than<br/>three wrong ones"| udpwait["Go on waiting"]
     udpwait --> match
     match -->|"Three wrong ones"| tcp["Ask over TCP"]
-    match -->|"SERVFAIL, or<br/>none in time"| next["Next try, or a<br/>temporary failure"]
+    match -->|"Error code, or<br/>none in time"| next["Next try, or a<br/>temporary failure"]
     cut -->|"Yes"| tcp
     cut -->|"No"| keep["Keep it for its TTL"]
     tcp -->|"Answer"| keep
-    tcp -->|"SERVFAIL, or<br/>no answer"| next
+    tcp -->|"Error code, or<br/>no answer"| next
     keep --> done
 ```
+
+An error code is each response code other than NOERROR and NXDOMAIN (RSV-003).
 
 A lookup belongs to no message. When a message ends early, its lookups go on for the other messages that wait for them, and their answers go into the cache.
 
@@ -210,7 +224,7 @@ Three parts of the program send HTTP requests, and they share one client:
 | Download the Public Suffix List | In RFC 7489 mode, at most once a day |
 | Send the metrics | When the operator turns them on (LOG-003) |
 
-The client is `hyper`, with `rustls` for HTTPS, so the program needs no OpenSSL (PKG-002). It trusts the certificates that the operating system trusts. It uses plain HTTP only for S3 where the operator allows it (STO-004), and for a metrics collector whose address begins with `http://`.
+The client is `hyper`, with `rustls` for HTTPS and `aws-lc-rs` for its cryptography, so the program needs no OpenSSL (PKG-002). It trusts the certificates that the operating system trusts. It uses plain HTTP only for S3 where the operator allows it (STO-004), and for a metrics collector whose address begins with `http://`.
 
 The milter signs the S3 requests with its own code ([ADR 0003](../adr/0003-the-milter-sends-s3-requests-with-hyper-and-rustls-and-signs-them-itself.md)). It writes a store entry with one request and reads it with one request, and uses no other function of S3.
 
@@ -231,7 +245,7 @@ These limits bound the memory:
 |---|---|
 | The header fields of one message | `header_section_size` of assaytrum |
 | One kept message | `message_memory` |
-| The messages that are being compared | `compare_memory`, for the whole process |
+| The messages that are being compared, and the index of their lines | `compare_memory`, for the whole process |
 | The answers of DNS | `dns_cache_count` |
 | The number of messages at the same time | `max_connections` |
 
@@ -244,7 +258,7 @@ A role returns a decision or an error, and `milter` turns each error into a 4xx 
 | Error | Verifier milter | Signer milter |
 |---|---|---|
 | DNS gives no answer | Temporary error of the check (ACT-004, ACT-007) | Asks no DNS question |
-| The store can't be reached | 451, or no store entry (STO-007) | 451 (STO-008) |
+| The store can't be reached | 451, or no store entry (STO-007) | 451, only for a message that needs the next signature (ORG-011, STO-008) |
 | The disk for temporary files is full | 451, or no store entry (STO-007) | 451 (FAI-001) |
 | A signature can't be made | Makes no signature | The message goes on without it, or is refused (SIG-008, SIG-026) |
 | `message_time` ends | 451 (LIM-004) | 451 (LIM-004) |
@@ -268,7 +282,7 @@ Each crate that the program uses is code that somebody else can change, so the p
 | `miltertrum`, `assaytrum` | The milter protocol, and checks and signatures |
 | `tokio` | The runtime, on which miltertrum runs too |
 | `toml`, `serde` | The configuration file |
-| `hyper`, `rustls` and their helpers | HTTPS |
+| `hyper`, `rustls`, `aws-lc-rs` and their helpers | HTTPS |
 | `getrandom` | Random numbers of the operating system, for Assaytrum IDs, DNS questions and RSA and ML-DSA signatures |
 | `tracing`, `tracing-subscriber` | The log |
 | `opentelemetry` with its `sdk` and `otlp` crates | The metrics ([ADR 0007](../adr/0007-the-metrics-go-out-through-the-crates-of-opentelemetry.md)) |
