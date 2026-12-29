@@ -177,16 +177,16 @@ sequenceDiagram
 | ID | Requirement |
 |---|---|
 | ORG-001 | The verifier milter writes a store entry for each message that the signer milter may sign again, before it accepts the message. This is a message with DKIM2 PASS, or one that misses PASS only because an arrangement leaves the next signature to the operator (ACT-011), because of null body recipes from the operator's own signing domains, or because of both (2.9). The verifier milter doesn't know where a message will go, so the destination makes no difference. It writes no store entry for other messages: §12 forbids another signature on one that didn't pass, and one without DKIM2 fields needs no recipe. |
-| ORG-002 | A store entry holds the Assaytrum ID, the time, the results, the version of its format, and the message, byte for byte as the verifier milter received it, but without X-Assaytrum-ID fields. A store entry is one file or one S3 object, so no reader finds half of it. |
+| ORG-002 | A store entry holds the Assaytrum ID, the time, the results, the version of its format, the message and the number of lines in it (LIM-003). The message is byte for byte as the verifier milter received it, but without X-Assaytrum-ID fields. A store entry is one file or one S3 object, so no reader finds half of it. |
 | ORG-003 | The Assaytrum ID is `<MTA-ID>.<queue ID>.<random part>`. The random part has 128 bits from the operating system. The first two parts help an operator to find the message in the log of the MTA. They can name two messages, because Postfix uses its short queue IDs again by default (`enable_long_queue_ids = no`). The random part makes the Assaytrum ID unique, and nobody can guess the one of another message. |
 | ORG-004 | The MTA-ID is the host name that the MTA sends in the macro `j`, unless the operator sets one. Several MTAs can share one milter process, and each then has its own MTA-ID. |
 | ORG-005 | The verifier milter puts the Assaytrum ID in an X-Assaytrum-ID field at the top of the message that it hands on. DKIM2 leaves `X-*` fields out of its hashes (§4), so the field needs no recipe. For this reason the name starts with `X-`, although RFC 6648 §3 advises against that in new names. |
 | ORG-006 | The verifier milter removes every X-Assaytrum-ID field that a message has when it arrives, before it stores the message and adds its own field. The signer milter reads the topmost one and deletes them all, so that no Assaytrum ID leaves the operator's systems. |
 | ORG-007 | The signer milter checks the form of the Assaytrum ID before it makes a file name or an S3 key from it. An Assaytrum ID with another character, such as `/`, counts as none. |
 | ORG-008 | When the message still has the hashes of its highest Message-Instance, the next DKIM2 signature needs no new Message-Instance. Otherwise the signer milter compares the message with the original, as assaytrum's guide [Forward a changed message with DKIM2](https://github.com/photom/assaytrum/blob/main/docs/how-to/forward-a-changed-message.md#compare-two-versions-of-the-message) describes. It finds every change between the two MTAs, so the operator doesn't have to say what a filter does. |
-| ORG-009 | When the original doesn't have the hashes of the highest Message-Instance, assaytrum stops the signing. The signer milter then goes on as in SIG-008. |
+| ORG-009 | A store entry counts for a message only when the original fits the highest Message-Instance of the message. Otherwise, it can belong to another message, and the signer milter goes on as without a store entry (SIG-008). When the header fields changed, assaytrum finds this during the signing. When they didn't change, the signer milter itself compares them with those of the original. A user can see the Assaytrum ID of a message in an on-premises mailbox and put it into another message. |
 | ORG-010 | The milter keeps a store entry after its first use, because a list can send one message in many copies. |
-| ORG-011 | The signer milter reads a store entry only when it is about to add the next DKIM2 signature. |
+| ORG-011 | The signer milter reads a store entry only for a message that needs the next DKIM2 signature. A store that can't be reached then delays no other message, such as unchanged mail to a cloud mailbox (1.2). When the header fields changed, the message needs the signature in any case. Otherwise, the signer milter knows only at the end of the message whether it needs one, and reads the store entry then. With a null body recipe (SIG-009), it needs only the header fields of the original. |
 
 ### Stores
 
@@ -200,6 +200,7 @@ sequenceDiagram
 | STO-006 | Store entries expire (`store_entry_lifetime`). The verifier milter deletes expired ones from a directory. In S3, the operator sets a lifecycle rule, and a how-to guide shows one. |
 | STO-007 | When the verifier milter can't write a store entry, it defers the message with 451 4.3.0. The operator can choose to accept the message without a store entry. |
 | STO-008 | When the signer milter can't reach the store, it defers the message with 451 4.3.0. |
+| STO-009 | When the milter has to keep a whole message until its end, the message stays in memory up to `message_memory` and goes into a temporary file when it is larger. The verifier milter keeps a message for its store entry, and the signer milter keeps one to compare the bodies. With a directory store, the verifier milter writes the file into the store (STO-002). All other temporary files are in `temp_directory`. The default is `/var/tmp`, because `/tmp` is in memory by default on Debian 13. The milter removes the name of such a file right after it opens the file. No file then stays behind when the milter stops early. The verifier milter also deletes temporary files in the store that are older than one day. |
 
 ### Signing
 
@@ -269,9 +270,16 @@ A message that came in with DKIM2 needs another signature when something behind 
 
 | ID | Requirement |
 |---|---|
-| RSV-001 | The milter asks the recursive servers of `/etc/resolv.conf` or the ones that the operator sets. It asks over UDP, and again over TCP when an answer was cut. |
-| RSV-002 | It keeps answers for as long as their TTL allows, up to `dns_cache_count` entries. |
-| RSV-003 | A timeout or SERVFAIL is a temporary failure, and never an empty answer. |
+| RSV-001 | The milter asks the recursive servers of `/etc/resolv.conf` or the ones that the operator sets. It asks each server at most twice, one server after the other. It asks over UDP, and again over TCP when an answer was cut. It doesn't use the search list of `/etc/resolv.conf`, because each name of a check is complete. |
+| RSV-002 | It keeps answers for as long as their TTL allows, up to `dns_cache_count` entries. When CNAME records lead to an answer, the smallest TTL counts. It keeps the answer that a name or a record doesn't exist for the time that the SOA record in the answer gives (RFC 2308 §5), and doesn't keep it without such a record. |
+| RSV-003 | A timeout is a temporary failure, and so is each response code other than NOERROR and NXDOMAIN, such as SERVFAIL or REFUSED (RFC 7208 §4.4). The milter never takes one for an empty answer, and doesn't keep it. It also reads the upper bits of the response code, which EDNS adds (RFC 6891 §6.1.3). Without them, the code BADVERS looks like NOERROR. |
+| RSV-004 | An answer counts only when it comes from the address and port that the question went to, reaches the address and port that the question left from, and has the same ID, name, type and class (RFC 5452 §9.1). The milter ignores any other answer and goes on waiting, so that a forged one can't end a lookup. |
+| RSV-005 | Each question over UDP has a random ID and a new socket with a random port from 1,024 to 65,535 (RFC 5452 §9.2). The random numbers come from the operating system. |
+| RSV-006 | When several messages have the same question at the same time, the milter asks it once. If it asked several times, a forged answer would only have to match one of the open questions (RFC 5452 §5). |
+| RSV-007 | After three wrong answers to one question, the milter asks it over TCP, where answers are harder to forge (RFC 5452 §9.3). |
+| RSV-008 | The milter uses and keeps only the records of the name that it asked for, or of a name to which CNAME records in the same answer lead. It ignores all other records (RFC 5452 §6). |
+| RSV-009 | The milter takes at most 1,232 bytes over UDP and says so in the question (EDNS, RFC 6891). A larger answer would travel in fragments, which are easier to forge (RFC 9715). A server that doesn't know EDNS answers with the response code FORMERR (RFC 6891 §7). The milter then asks the question again without EDNS. |
+| RSV-010 | Somebody who can change the traffic between the milter and the recursive server can still forge answers. The how-to guide therefore recommends a recursive server on the same host that validates DNSSEC. |
 
 ## Non-functional requirements
 
@@ -290,7 +298,7 @@ A message that came in with DKIM2 needs another signature when something behind 
 | ID | Requirement |
 |---|---|
 | PRT-001 | The milter runs as a user of its own without privileges. |
-| PRT-002 | Only that user can read the store entries in a directory, because they hold whole messages. |
+| PRT-002 | Only that user can read the store entries in a directory and the temporary files, because they hold whole messages. |
 | PRT-003 | Whoever can write to the store can make the signer milter sign a message that nobody checked. The documents say so and show how to give write access to the verifier milter alone. |
 | PRT-004 | The log holds domains, queue IDs and results. It holds no addresses, no client IP address, no message text, and no random part of an Assaytrum ID. An operator can turn on traces, which hold header fields. |
 | PRT-005 | The connection to the MTA has no encryption or login. The default listener address is `127.0.0.1`, and the documents say to use a firewall for other addresses. |
@@ -312,6 +320,7 @@ A message that came in with DKIM2 needs another signature when something behind 
 | PKG-003 | A release has a `.deb` and an `.rpm` package with a systemd unit. The unit works with systemd 239 (Rocky Linux 8). |
 | PKG-004 | The milter depends on one exact version of assaytrum from crates.io, because the DKIM2 part of assaytrum's API can change in any release. |
 | PKG-005 | Until its first release, the milter depends on a fixed commit of miltertrum. Each release of the milter depends on miltertrum 0.1.0 or later from crates.io. |
+| PKG-006 | A release has the license texts of all code and data in the program: the crates with their C code and their data, and the standard library of Rust. The texts come with the program and are also in the `.deb` and the `.rpm` package. Licenses such as MIT and BSD ask for this. |
 
 ### Quality
 
@@ -321,8 +330,9 @@ A message that came in with DKIM2 needs another signature when something behind 
 | QLT-002 | CI sends mail through the newest Postfix and Sendmail, built from source, with both roles and the three mail types, and checks the result with assaytrum. |
 | QLT-003 | CI starts the program on the four versions that ENV-001 names for CI. |
 | QLT-004 | Tests of the S3 store run against an S3-compatible server in a container. Test names are under `.test`, and no test needs the internet. |
-| QLT-005 | Parsers of outside input, such as the Assaytrum ID, store entries and S3 answers, have fuzz targets. |
+| QLT-005 | Parsers of outside input, such as the Assaytrum ID, store entries, DNS answers and S3 answers, have fuzz targets. |
 | QLT-006 | The code follows the style and the size limits of assaytrum. |
+| QLT-007 | Tests run the resolver against a DNS server of their own. It sends forged, cut, late and malformed answers, and covers each rule of RSV-001 to RSV-009. |
 
 ## Limits
 
@@ -332,7 +342,7 @@ These are settings with a default and a range. A value outside the range is an e
 |---|---|---|---|---|
 | LIM-001 | `store_entry_size`, bytes of one stored message | 50 MiB | 1 MiB to 1 GiB | The verifier milter checks the message as usual and writes a store entry without the original. By default, Postfix accepts messages up to 10,240,000 bytes, and Sendmail has no limit |
 | LIM-002 | `store_entry_lifetime` | 14 days | 1 hour to 14 days | The store entry is deleted. A DKIM2 signature fails 14 days after its time (§14.3), so an older one has no use |
-| LIM-003 | `compare_memory`, bytes of all messages held to compare | 512 MiB | 64 MiB to 64 GiB | The next message waits, and gets a 451 reply when `message_time` ends |
+| LIM-003 | `compare_memory`, for all messages held to compare. Each message counts with its bytes plus 160 bytes for each of its lines | 512 MiB | 64 MiB to 64 GiB | The next message waits, and gets a 451 reply when `message_time` ends. A message that needs more than the whole limit goes on as in SIG-008 |
 | LIM-004 | `message_time`, for the end-of-message stage | 120 s | 30 s to 240 s | 451 reply |
 | LIM-005 | `dns_query_time`, for one try | 5 s | 1 s to 30 s | The next server or the next try |
 | LIM-006 | `dns_time`, for all questions of one message | 30 s | 20 s to 120 s | Temporary failure. RFC 7208 §4.6.4 asks for at least 20 s |
@@ -348,6 +358,8 @@ These are settings with a default and a range. A value outside the range is an e
 | LIM-016 | Recipient domains with a new MAIL FROM or `nd=` (SIG-018, SIG-019) | The operator sets them | 0 to 100,000 | An error at the start |
 | LIM-017 | Aliases with several recipients (SIG-006) | The operator sets them | 0 to 100,000 | An error at the start |
 | LIM-018 | Trusted signing domains of other operators (ACT-005) | The operator sets them | 0 to 100,000 | An error at the start |
+| LIM-019 | `dns_lookup_count`, lookups at the same time | 1,000 | 1 to 10,000 | The next lookup waits, and `dns_time` goes on |
+| LIM-023 | `message_memory`, bytes of one kept message in memory (STO-009) | 256 KiB | 0 to 16 MiB | The message goes into a temporary file |
 
 These sizes are fixed:
 

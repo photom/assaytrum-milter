@@ -28,6 +28,8 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Last MTA | The operator's MTA that hands a message to the next hop. Nothing changes the message after it | [ROL-003](requirements.md#roles) |
 | Next hop | The mail server that receives a message from the last MTA. It is outside the operator's systems, or it holds the operator's own mailboxes | [Constraints](constraints.md#added-header-fields-and-the-next-hop) |
 | End-of-message stage | The time after the MTA has passed the whole message, while it waits for the milter to answer. The milter adds header fields and gives its reply in this stage | [FAI-002](requirements.md#failures-and-time) |
+| Resolver | The part of the milter that answers the DNS questions of a check. It asks a recursive server, which finds the answer in the DNS for it | [RSV-001](requirements.md#dns), [Architecture](../explanation/architecture.md#the-resolver) |
+| Lookup | One DNS question that the resolver asks, with all its tries. Several messages can wait for the same one | [RSV-006](requirements.md#dns), [LIM-019](requirements.md#limits) |
 
 ## Messages and signatures
 
@@ -44,6 +46,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | First signature | The first DKIM2 signature of a message, with `i=1`. The signer milter adds it to the operator's mail | [SIG-015](requirements.md#signing) |
 | Next signature | A DKIM2 signature that the signer milter adds after those of other systems, because the message or its envelope changed | [SIG-016, SIG-027](requirements.md#the-next-dkim2-signature) |
 | Highest signature | The DKIM2 signature with the highest `i=`, which is the newest one of a message. The next hop compares it with the envelope | [SIG-014](requirements.md#the-next-dkim2-signature) |
+| Prepared signature | A signature that the signer milter begins at the end of the header fields, because the message may need it. It uses the private key only when it picks the signature at the end of the message | [Architecture](../explanation/architecture.md#a-message-in-the-signer-milter) |
 
 ## The store
 
@@ -56,6 +59,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | MTA-ID | The part of an Assaytrum ID that names the MTA. It keeps the messages of several MTAs apart | [ORG-004](requirements.md#original-messages), [LIM-020](requirements.md#limits) |
 | Queue ID | The ID that an MTA gives a message in its queue. An MTA can use the same one again later | [ORG-003](requirements.md#original-messages), [LIM-021](requirements.md#limits) |
 | X-Assaytrum-ID | The header field that carries the Assaytrum ID from the verifier milter to the signer milter | [ORG-005, ORG-006](requirements.md#original-messages) |
+| Kept message | A message that the milter holds in memory or in a temporary file until its end, because it may need the whole message for a store entry or a comparison | [STO-009](requirements.md#stores), [Architecture](../explanation/architecture.md#kept-messages) |
 
 ## Results and actions
 

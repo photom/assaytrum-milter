@@ -23,7 +23,7 @@ It depends on the published `assaytrum` crate, never on its internals.
 
 | What | How | From |
 |---|---|---|
-| Answers to DNS questions | A native resolver | [STR-003](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#all-io-goes-through-the-caller) |
+| Answers to DNS questions | The resolver of the milter ([RSV-001](requirements.md#dns)) | [STR-003](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#all-io-goes-through-the-caller) |
 | The verification time | The time at which the message was received | [TIM-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#the-verification-time) |
 | A signer | It signs with the keys of the milter | [SGN-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/signers.md#the-signer) |
 | Answers to public suffix questions, in RFC 7489 mode | From the Public Suffix List. The milter parses it with its own code and no third-party crate, to keep its supply chain small. It reloads the list while it runs, and downloads it at most once a day, as [publicsuffix.org](https://publicsuffix.org/list/) asks | [DMC-010](https://github.com/photom/assaytrum/blob/main/docs/reference/design/dmarc.md#public-suffixes) |
@@ -42,7 +42,7 @@ It depends on the published `assaytrum` crate, never on its internals.
 | miltertrum | assaytrum | From |
 |---|---|---|
 | A header field, with LF between folded lines and its leading space | A header field in the LF form, with nothing removed | [STR-008](https://github.com/photom/assaytrum/blob/main/docs/reference/design/header-section.md#fields-from-a-milter) |
-| `SMFIC_BODY`, at most 65,535 bytes with CRLF line endings | One body chunk. The milter frees its memory when the command ends | [STR-001, STR-007](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#input) |
+| `SMFIC_BODY`, at most 65,535 bytes with CRLF line endings | One body chunk. The milter frees its memory when the command ends, unless it keeps the message ([STO-009](requirements.md#stores)) | [STR-001, STR-007](https://github.com/photom/assaytrum/blob/main/docs/reference/design/input-and-output.md#input) |
 | `SMFIC_BODYEOB` | The end of the message, also when no `SMFIC_BODY` came before it | [CHK-001](https://github.com/photom/assaytrum/blob/main/docs/reference/design/lifecycle.md#a-check-from-start-to-end) |
 
 The milter always requests `ProtocolOptions::HEADER_LEADING_SPACE` from miltertrum, which negotiates `SMFIP_HDR_LEADSPC` ([miltertrum ADR 0020](https://github.com/photom/miltertrum/blob/main/docs/adr/0020-protocol-options-are-a-fixed-handler-method-and-close-when-missing.md)).
