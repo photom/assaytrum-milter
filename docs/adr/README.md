@@ -23,6 +23,9 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0017](0017-only-the-highest-dkim2-signature-can-turn-off-the-actions-for-spf-and-dmarc.md) | Only the highest DKIM2 signature can turn off the actions for SPF and DMARC | Accepted |
 | [0018](0018-the-verifier-milter-defers-a-message-when-a-temporary-error-hides-a-result-that-matters.md) | The verifier milter defers a message when a temporary error hides a result that matters | Accepted |
 | [0019](0019-the-milter-reads-the-public-suffix-list-with-its-own-code.md) | The milter reads the Public Suffix List with its own code | Accepted |
+| [0020](0020-spf-and-dmarc-get-the-action-for-a-forged-message-when-a-limit-of-assaytrum-stops-them.md) | SPF and DMARC get the action for a forged message when a limit of assaytrum stops them | Accepted |
+| [0021](0021-a-listener-has-only-its-address-role-mail-type-and-mta-id-and-all-other-settings-belong-to-a-role-or-the-process.md) | A listener has only its address, role, mail type and MTA-ID, and all other settings belong to a role or the process | Accepted |
+| [0022](0022-each-release-contains-a-copy-of-the-public-suffix-list.md) | Each release contains a copy of the Public Suffix List | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.

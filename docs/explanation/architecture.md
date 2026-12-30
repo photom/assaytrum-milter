@@ -45,7 +45,7 @@ Each library has one job, and the program connects them:
 
 ## One server for all listeners
 
-One process runs one miltertrum `Server` with all its listeners, for both roles (ROL-001, [ADR 0006](../adr/0006-one-server-runs-the-listeners-of-both-roles.md)). A reload therefore succeeds or fails for the whole process (CFG-003). The program looks up the listener by the local address of the connection: first the exact address, then a wildcard address such as `0.0.0.0` with the same port. The listener gives the role and, for the signer milter, the mail type (ROL-005).
+One process runs one miltertrum `Server` with all its listeners, for both roles (ROL-001, [ADR 0006](../adr/0006-one-server-runs-the-listeners-of-both-roles.md)). A reload therefore succeeds or fails for the whole process (CFG-003). The program looks up the listener by the local address of the connection: first the exact address, then a wildcard address such as `0.0.0.0` with the same port. The listener gives the role, the MTA-ID when the operator has set one (ORG-004) and, for the signer milter, the mail type (ROL-005). All other settings belong to a role or to the process (CFG-005).
 
 A miltertrum server asks each MTA for the same list of changes that the milter may make. The first MTA therefore also has to offer a change of MAIL FROM, which only the signer milter uses. Postfix and Sendmail both offer it (ENV-003).
 
@@ -83,15 +83,15 @@ flowchart TB
 | Module | What it does | Requirements |
 |---|---|---|
 | `milter` | Turns the callbacks of miltertrum into calls of a role, and the decision of the role into replies and changes | ROL-001, ENV-003 |
-| `config` | Reads the TOML file and the key files, checks them, and gives `settings` | CFG-001 to CFG-004 |
+| `config` | Reads the TOML file and the key files, checks them, and gives `settings` | CFG-001 to CFG-005 |
 | `dns` | The resolver | RSV-001 to RSV-010 |
 | `store` | Reads and writes store entries in a directory or in S3 | STO-001 to STO-008 |
 | `http` | The HTTP client for S3, the Public Suffix List and the metrics | STO-004, LOG-003 |
 | `telemetry` | The log and the metrics | LOG-001 to LOG-003 |
-| `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-005, OUT-001 to OUT-008 |
+| `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-006, OUT-001 to OUT-008 |
 | `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-027 |
 | `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-023 |
-| `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-014 |
+| `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-015 |
 | `entry` | The Assaytrum ID and the format of a store entry | ORG-002 to ORG-007 |
 | `kept` | A kept message, in memory or in a temporary file | STO-009 |
 
@@ -221,7 +221,7 @@ Three parts of the program send HTTP requests, and they share one client:
 | Request | When |
 |---|---|
 | Write and read a store entry in S3 | With an S3 store (STO-003) |
-| Download the Public Suffix List | In RFC 7489 mode, at most once a day |
+| Download the Public Suffix List | When DMARC follows RFC 7489, at most once a day (VFY-006) |
 | Send the metrics | When the operator turns them on (LOG-003) |
 
 The client is `hyper`, with `rustls` for HTTPS and `aws-lc-rs` for its cryptography, so the program needs no OpenSSL (PKG-002). It trusts the certificates that the operating system trusts. It uses plain HTTP only for S3 where the operator allows it (STO-004), and for a metrics collector whose address begins with `http://`.
@@ -258,6 +258,7 @@ A role returns a decision or an error, and `milter` turns each error into a 4xx 
 | Error | Verifier milter | Signer milter |
 |---|---|---|
 | DNS gives no answer | Temporary error of the check (ACT-004, ACT-007, ACT-014) | Asks no DNS question |
+| A limit of assaytrum is reached | The action for SPF `fail`, DMARC `threat` or DKIM2 PERMERROR (ACT-001, ACT-010, ACT-015) | The message goes on without the signature (SIG-008) |
 | The store can't be reached | 451, or no store entry (STO-007) | 451, only for a message that needs the next signature (ORG-011, STO-008) |
 | The disk for temporary files is full | 451, or no store entry (STO-007) | 451 (FAI-001) |
 | A signature can't be made | Makes no signature | The message goes on without it, or is refused (SIG-008, SIG-026) |
