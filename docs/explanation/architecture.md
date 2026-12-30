@@ -83,14 +83,14 @@ flowchart TB
 | Module | What it does | Requirements |
 |---|---|---|
 | `milter` | Turns the callbacks of miltertrum into calls of a role, and the decision of the role into replies and changes | ROL-001, ENV-003 |
-| `config` | Reads the TOML file and the key files, checks them, and gives `settings` | CFG-001 to CFG-005 |
+| `config` | Reads the TOML file and the key files, checks them, and gives `settings` | CFG-001 to CFG-006 |
 | `dns` | The resolver | RSV-001 to RSV-010 |
 | `store` | Reads and writes store entries in a directory or in S3 | STO-001 to STO-008 |
 | `http` | The HTTP client for S3, the Public Suffix List and the metrics | STO-004, LOG-003 |
 | `telemetry` | The log and the metrics | LOG-001 to LOG-003 |
 | `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-006, OUT-001 to OUT-008 |
 | `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-027 |
-| `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-023 |
+| `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-024 |
 | `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-015 |
 | `entry` | The Assaytrum ID and the format of a store entry | ORG-002 to ORG-007 |
 | `kept` | A kept message, in memory or in a temporary file | STO-009 |
@@ -272,7 +272,7 @@ On `SIGHUP`, miltertrum calls the loader of the program. The loader reads the fi
 
 The cache of the resolver survives a reload, unless the DNS servers change.
 
-On `SIGTERM`, miltertrum takes no new connection and waits for the messages in progress (FAI-004). Lookups and kept messages end with the process.
+On `SIGTERM`, miltertrum takes no new connection and serves the open ones for 5 seconds more. After that, it finishes only the commands that are still running (FAI-004, [ADR 0028](../adr/0028-after-sigterm-the-milter-serves-its-connections-for-5-seconds-and-then-finishes-only-running-commands.md)). Lookups and kept messages end with the process.
 
 ## Outside crates
 
