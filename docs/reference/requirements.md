@@ -117,7 +117,7 @@ Out of scope:
 | VFY-003 | It adds one Authentication-Results field with all results at the top of the message. The operator sets the authserv-id. |
 | VFY-004 | DMARC follows RFC 9989. The operator can choose RFC 7489 instead. |
 | VFY-005 | DNS questions go out as soon as the envelope or the header fields allow it, while the body still arrives. |
-| VFY-006 | When DMARC follows RFC 7489 (VFY-004), it needs the Public Suffix List. Each release contains a copy, and the milter uses it until it has downloaded a newer one. It downloads the list at most once a day, as [publicsuffix.org](https://publicsuffix.org/list/) asks, and keeps it for the next start. When a download fails, it goes on with the list that it has ([ADR 0022](../adr/0022-each-release-contains-a-copy-of-the-public-suffix-list.md)). |
+| VFY-006 | When DMARC follows RFC 7489 (VFY-004), it needs the Public Suffix List. Each release contains a copy, and the milter uses it until it has downloaded a newer one. It downloads the list at most once a day, as [publicsuffix.org](https://publicsuffix.org/list/) asks, and saves it for the next start. The operator can set the path of the saved file with `public_suffix_list_file`. The default is `/var/lib/assaytrum-milter/public_suffix_list.dat`. When a download fails, it goes on with the list that it has ([ADR 0022](../adr/0022-each-release-contains-a-copy-of-the-public-suffix-list.md)). |
 
 ### Acting on the results
 
