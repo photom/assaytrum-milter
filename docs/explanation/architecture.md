@@ -92,7 +92,7 @@ flowchart TB
 | `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-027 |
 | `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-024 |
 | `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-015 |
-| `entry` | The Assaytrum ID and the format of a store entry | ORG-002 to ORG-007 |
+| `entry` | The Assaytrum ID and the [format of a store entry](../reference/store-entry.md) | ORG-002 to ORG-007 |
 | `kept` | A kept message, in memory or in a temporary file | STO-009 |
 
 `verifier` and `signer` know neither miltertrum nor the network. They reach DNS through assaytrum's `Resolver` trait and store entries through a trait of their own, which `dns` and `store` implement. Tests can then run a whole message through a role with prepared DNS answers and a store in memory. An exchange of the resolver or the store changes one module.
@@ -173,13 +173,22 @@ A role keeps a whole message only in these cases:
 | Verifier milter | Those with DKIM2 fields | They can need a store entry |
 | Signer milter | Those that may need the next signature, when the mail type uses full recipes. By default, this is mailing list mail | A recipe has to restore the old body, so changed messages are compared line by line with the original |
 
-The MTA sends each part of the body once, so the milter has to keep it as it arrives. A message up to `message_memory` stays in memory, and a larger one goes into a temporary file (STO-009, [ADR 0004](../adr/0004-a-kept-message-is-in-memory-up-to-a-limit-and-in-a-temporary-file-above-it.md)). Most messages then never touch the disk, and a few large ones don't fill the memory.
+The MTA sends each part of the body once, so the milter has to keep it as it arrives. A message up to `message_memory` stays in memory, and a larger one goes into a temporary file (STO-009, [ADR 0029](../adr/0029-a-kept-message-is-in-memory-up-to-a-limit-and-the-signer-milter-counts-the-lines-of-the-original.md)). Most messages then never touch the disk, and a few large ones don't fill the memory.
 
-At the end of the message, its size and its number of lines are known. The store entry gives both for the original. The signer milter waits until `compare_memory` has room for the two messages and for the index of their lines that assaytrum makes (LIM-003), and only then loads them. Because no waiting message holds a part of this memory, two messages can't block each other.
+To compare two messages, assaytrum needs both in memory and makes an index of their lines. The signer milter knows the size and the number of lines of the changed message at its end. It then counts the lines of the original:
+
+| Store | How the signer milter reads the original |
+|---|---|
+| Directory | It reads the file once to count the lines, and again to load it |
+| S3 | It keeps the original like the message itself, in memory or in a temporary file, and counts the lines as they arrive. One request is enough, and no connection stays open while the message waits |
+
+The signer milter waits until `compare_memory` has room for the two messages and their index (LIM-003), and only then loads them. Because no waiting message holds a part of this memory, two messages can't block each other.
 
 With a directory store, the temporary file of the verifier milter is already in the store under a temporary name, so the store entry needs no second copy. All other temporary files are in `temp_directory`, which is on the disk by default.
 
-The results are known only after the last part of the body. The format of a store entry therefore has the message first and the results after it. The signer milter also reads the header fields of the original faster this way, because they are at the start.
+A store entry begins with a block of 512 bytes that describes the message, and the message follows ([ADR 0030](../adr/0030-a-store-entry-begins-with-a-text-block-of-512-bytes-and-the-message-follows.md)). The verifier milter knows only at the end whether the message may get the next signature. In a temporary file, it leaves the first 512 bytes free and writes the block there at the end. The signer milter gets the block and the header fields of the original first, and can stop reading after them when it needs no body (ORG-011).
+
+A message over `store_entry_size` leaves only its header fields in the store entry (LIM-001, [ADR 0031](../adr/0031-the-store-entry-of-a-large-message-holds-its-header-fields.md)). The verifier milter then drops the body as soon as the message is too large.
 
 ## The resolver
 

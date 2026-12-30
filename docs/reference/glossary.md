@@ -53,7 +53,8 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 
 | Term | Meaning | Defined in |
 |---|---|---|
-| Store entry | What the verifier milter stores for one message: the Assaytrum ID, the time, the results and the original. The documents always write the name in full, because the log and the DNS cache have entries too. The word "record" alone means a DNS record | [ORG-002](requirements.md#original-messages) |
+| Store entry | What the verifier milter stores for one message: the original, with a short description of it. The documents always write the name in full, because the log and the DNS cache have entries too. The word "record" alone means a DNS record | [ORG-002](requirements.md#original-messages), [Store entry](store-entry.md) |
+| Block | The first 512 bytes of a store entry. They describe the message that follows | [Store entry](store-entry.md#the-block) |
 | Store | The place for the store entries: a directory or S3-compatible storage. The verifier milter writes to it, and the signer milter reads from it | [STO-001](requirements.md#stores) |
 | S3-compatible storage | Storage with the same API as Amazon S3. It keeps each store entry as one object in a bucket | [STO-003](requirements.md#stores) |
 | Assaytrum ID | The name of a store entry. It has three parts: the MTA-ID, the queue ID and 26 random characters, which make it unique and impossible to guess | [ORG-003](requirements.md#original-messages) |
