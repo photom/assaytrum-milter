@@ -90,7 +90,7 @@ flowchart TB
 | `telemetry` | The log and the metrics | LOG-001 to LOG-003 |
 | `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-006, OUT-001 to OUT-008 |
 | `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-027 |
-| `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-023 |
+| `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-024 |
 | `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-015 |
 | `entry` | The Assaytrum ID and the format of a store entry | ORG-002 to ORG-007 |
 | `kept` | A kept message, in memory or in a temporary file | STO-009 |

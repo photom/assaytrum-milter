@@ -102,9 +102,9 @@ Out of scope:
 
 | ID | Requirement |
 |---|---|
-| CFG-001 | The settings are in one TOML file. An unknown key, a missing setting that has no default, or a value outside its range stops the start with an error that names the key. |
+| CFG-001 | The settings are in one TOML file. [Configuration file](configuration.md) lists them. An unknown key, a missing setting that has no default, or a value outside its range stops the start with an error that names the key. |
 | CFG-002 | A command checks the file, the keys and the access to the store, and doesn't start the milter. |
-| CFG-003 | On `SIGHUP`, the milter reads the file and the keys again and closes no connection. When the new settings have an error, it keeps the old ones and logs the error. |
+| CFG-003 | On `SIGHUP`, the milter reads the file and the keys again and closes no connection. When the new settings have an error, it keeps the old ones and logs the error. The form of the log (LOG-002) and the settings of the metrics (LOG-003) need a restart, so a change to them counts as an error too. |
 | CFG-004 | Private keys and the S3 credentials are in files of their own, never in the TOML file or on the command line. The milter refuses such a file when users other than its owner and its group can read it. |
 | CFG-005 | A setting belongs to the process or to one role. Only the address, the role, the mail type (ROL-005) and the MTA-ID (ORG-004) belong to a listener. An operator that needs different settings for two listeners of one role runs a second process with its own file ([ADR 0021](../adr/0021-a-listener-has-only-its-address-role-mail-type-and-mta-id-and-all-other-settings-belong-to-a-role-or-the-process.md)). |
 
@@ -196,7 +196,7 @@ sequenceDiagram
 
 | ID | Requirement |
 |---|---|
-| STO-001 | The operator chooses a directory or S3-compatible storage. The verifier milter and the signer milter use the same one. An operator that doesn't use DKIM2 needs no store. |
+| STO-001 | The operator chooses a directory, S3-compatible storage or no store. The verifier milter and the signer milter use the same one. Without a store, the signer milter can't add the next DKIM2 signature (SIG-027). An operator that doesn't use DKIM2, or that signs only its own mail, needs no store. |
 | STO-002 | In a directory, the verifier milter writes a store entry under a temporary name, syncs it to the disk and renames it. The directory can be on a file system that several hosts share. |
 | STO-003 | For S3, the operator sets the endpoint, the region, the bucket, a key prefix, and whether the bucket goes in the path or in the host name. Requests are signed with AWS Signature Version 4. |
 | STO-004 | The milter checks the certificate of the S3 endpoint. It accepts an `http://` endpoint only when the operator allows it. |
@@ -241,7 +241,7 @@ flowchart TD
 | SIG-005 | A domain can have several keys at once, with different algorithms and selectors. With DKIM2, all keys of a domain sign in one field (practices draft §3.2). |
 | SIG-008 | When a message should get a DKIM2 signature and the signer milter can't add it, the message goes on, and the log says why. It keeps any DKIM signature that SIG-002, SIG-021, SIG-022 or SIG-023 gives it. This covers a missing store entry or original, a signing that stops with an error, and a changed body without a null body recipe while the From field names an outside sender (§11.2). When the message came in with DKIM2, a receiver that checks DKIM2 gets FAIL and may refuse it. |
 | SIG-026 | The operator can choose to refuse, with a 550 reply, the messages of SIG-008 that have a store entry. The sender then hears of the failure. Without a store entry, MAIL FROM can be forged, and the bounce would go to someone who never sent the message. The signer milter never refuses a message with an empty MAIL FROM in this way, because a bounce is the only notice of a failure. |
-| SIG-009 | A body recipe puts removed lines back into the message, and each recipient can read them. The operator sets for each mail type whether every changed body gets a null body recipe instead. The default is yes for relayed mail and no for mailing list mail. When a filter changes the body of relayed mail and leaves the From field of the outside sender, §11.2 allows only a null body recipe (1.4, 1.19). Mailing list mail should do without it: when the software writes an address of the list into the From field, the recipes restore the old body and the old From field, and the subscriber's system can check the original message (1.7). An exception is a list behind a filter that removes viruses or private text, because each subscriber could read them in the recipe (practices draft §7.6; [ADR 0015](../adr/0015-the-operator-turns-null-body-recipes-on-or-off-for-each-mail-type.md)). |
+| SIG-009 | A body recipe puts removed lines back into the message, and each recipient can read them. The operator sets for each mail type whether every changed body gets a null body recipe instead. The default is yes for own mail and relayed mail, and no for mailing list mail. When a filter changes the body of relayed mail and leaves the From field of the outside sender, §11.2 allows only a null body recipe (1.4, 1.19). Mailing list mail should do without it: when the software writes an address of the list into the From field, the recipes restore the old body and the old From field, and the subscriber's system can check the original message (1.7). An exception is a list behind a filter that removes viruses or private text, because each subscriber could read them in the recipe (practices draft §7.6; [ADR 0015](../adr/0015-the-operator-turns-null-body-recipes-on-or-off-for-each-mail-type.md)). |
 | SIG-011 | For DKIM, the operator can set the header fields to sign, the lifetime of the signature and the canonicalization. The defaults are `relaxed/relaxed`, no expiration, and a list that names From once more than the message has it. |
 | SIG-012 | assaytrum verifies each signature with the public key before the signer milter adds it, so a wrong key file doesn't damage mail. The operator can turn this off. |
 | SIG-017 | A message from outside can have a forged From field with the operator's domain. When it goes through a mailing list, the DKIM signature of SIG-022 would make it pass DMARC. When an MTA rewrites MAIL FROM for a forward, SPF would do the same. The first MTA therefore has to refuse such messages, for example with the DMARC policy `p=reject` for its domains and the action to reject (ACT-013). For a mailing list, software that writes a new From field into each message prevents this too. The how-to guide states this. |
@@ -355,8 +355,8 @@ These are settings with a default and a range. A value outside the range is an e
 | LIM-009 | `store_retry_count` | 2 | 0 to 5 | As for a store that can't be reached (STO-007, STO-008) |
 | LIM-010 | `recipient_count`, in one transaction | 1,000 | 1 to 100,000 | 452 4.5.3 for each further RCPT TO |
 | LIM-011 | `added_field_size`, bytes of one added field | 60,000 | 4,096 to 1,048,576 | The signer milter leaves the field out and goes on as in SIG-008. The [constraints](constraints.md#added-header-fields-and-the-next-hop) say why |
-| LIM-012 | Signing domains | The operator sets them | 1 to 100,000 | An error at the start |
-| LIM-013 | Keys of one signing domain | The operator sets them | 1 to 16 | An error at the start |
+| LIM-012 | Signing domains. The signer milter needs at least one | The operator sets them | 0 to 100,000 | An error at the start |
+| LIM-013 | Keys of one signing domain. The signer milter needs at least one for each | The operator sets them | 0 to 16 | An error at the start |
 | LIM-014 | `max_connections` | 10,000 | 1 to 1,000,000 | miltertrum closes the new connection |
 | LIM-015 | Signing domains of cloud ESPs (OUT-001) | The operator sets them | 0 to 100,000 | An error at the start |
 | LIM-016 | Recipient domains with a new MAIL FROM or `nd=` (SIG-018, SIG-019) | The operator sets them | 0 to 100,000 | An error at the start |
@@ -364,6 +364,7 @@ These are settings with a default and a range. A value outside the range is an e
 | LIM-018 | Trusted signing domains of other operators (ACT-005) | The operator sets them | 0 to 100,000 | An error at the start |
 | LIM-019 | `dns_lookup_count`, lookups at the same time | 1,000 | 1 to 10,000 | The next lookup waits, and `dns_time` goes on |
 | LIM-023 | `message_memory`, bytes of one kept message in memory (STO-009) | 256 KiB | 0 to 16 MiB | The message goes into a temporary file |
+| LIM-024 | `shutdown_time`, for a command of the MTA that the milter still works on after `SIGTERM`, such as the end-of-message stage (FAI-004) | 30 s | 1 s to 300 s | The milter closes the connections that are still open. The MTA then acts as for a milter that is down (FAI-005) |
 
 These sizes are fixed:
 

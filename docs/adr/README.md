@@ -26,6 +26,9 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0020](0020-spf-and-dmarc-get-the-action-for-a-forged-message-when-a-limit-of-assaytrum-stops-them.md) | SPF and DMARC get the action for a forged message when a limit of assaytrum stops them | Accepted |
 | [0021](0021-a-listener-has-only-its-address-role-mail-type-and-mta-id-and-all-other-settings-belong-to-a-role-or-the-process.md) | A listener has only its address, role, mail type and MTA-ID, and all other settings belong to a role or the process | Accepted |
 | [0022](0022-each-release-contains-a-copy-of-the-public-suffix-list.md) | Each release contains a copy of the Public Suffix List | Accepted |
+| [0023](0023-settings-that-both-roles-need-are-in-shared-tables.md) | Settings that both roles need are in shared tables | Accepted |
+| [0024](0024-times-and-sizes-in-the-configuration-file-have-a-unit.md) | Times and sizes in the configuration file have a unit | Accepted |
+| [0025](0025-a-key-file-is-a-pem-file-and-its-key-gives-the-algorithm.md) | A key file is a PEM file, and its key gives the algorithm | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.
