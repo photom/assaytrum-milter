@@ -24,7 +24,7 @@ With option (a), an operator can write milliseconds where the milter reads secon
 
 The times have the form of miltertrum with days added, because `store_entry_lifetime` is 14 days. No time of the milter is shorter than a second, so the unit `ms` is missing.
 
-A space before the unit is allowed, since the documents write their values that way.
+Each value has one spelling. A space before the unit is an error, and so is another spelling of the unit, such as `S` or `KB` ([ADR 0026](0026-the-check-of-the-configuration-file-is-strict.md)).
 
 The limits of assaytrum stay plain numbers. The operator finds them on assaytrum's page and can copy the values from there.
 

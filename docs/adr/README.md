@@ -29,6 +29,9 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0023](0023-settings-that-both-roles-need-are-in-shared-tables.md) | Settings that both roles need are in shared tables | Accepted |
 | [0024](0024-times-and-sizes-in-the-configuration-file-have-a-unit.md) | Times and sizes in the configuration file have a unit | Accepted |
 | [0025](0025-a-key-file-is-a-pem-file-and-its-key-gives-the-algorithm.md) | A key file is a PEM file, and its key gives the algorithm | Accepted |
+| [0026](0026-the-check-of-the-configuration-file-is-strict.md) | The check of the configuration file is strict | Accepted |
+| [0027](0027-a-signing-domain-can-have-several-bounce-addresses.md) | A signing domain can have several bounce addresses | Accepted |
+| [0028](0028-after-sigterm-the-milter-serves-its-connections-for-5-seconds-and-then-finishes-only-running-commands.md) | After `SIGTERM`, the milter serves its connections for 5 seconds and then finishes only running commands | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.
