@@ -83,13 +83,13 @@ flowchart TB
 | Module | What it does | Requirements |
 |---|---|---|
 | `milter` | Turns the callbacks of miltertrum into calls of a role, and the decision of the role into replies and changes | ROL-001, ENV-003 |
-| `config` | Reads the TOML file and the key files, checks them, and gives `settings` | CFG-001 to CFG-006 |
+| `config` | Reads the TOML file and the key files, checks them, and gives `settings` | CFG-001 to CFG-007 |
 | `dns` | The resolver | RSV-001 to RSV-010 |
 | `store` | Reads and writes store entries in a directory or in S3 | STO-001 to STO-008 |
 | `http` | The HTTP client for S3, the Public Suffix List and the metrics | STO-004, LOG-003 |
 | `telemetry` | The log and the metrics | LOG-001 to LOG-003 |
-| `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-006, OUT-001 to OUT-008 |
-| `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-027 |
+| `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-006, OUT-001 to OUT-008, SIG-030 |
+| `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-030 |
 | `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-024 |
 | `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-015 |
 | `entry` | The Assaytrum ID and the [format of a store entry](../reference/store-entry.md) | ORG-002 to ORG-007 |
@@ -136,7 +136,7 @@ When a message may need the next DKIM2 signature, the signer milter first finds 
 
 | Known at the end of the header fields | What the signer milter does | At the end of the message |
 |---|---|---|
-| The message gets no signature (SIG-023, SIG-025) | Tells the MTA to skip the body | Deletes X-Assaytrum-ID fields |
+| The message gets no signature (SIG-023, SIG-025, SIG-028) | Tells the MTA to skip the body | Deletes the milter's own fields (ORG-006, SIG-030) |
 | The message gets a first signature or only DKIM (SIG-002, SIG-022, SIG-023) | Prepares these signatures | Adds them |
 | It may need the next signature, and its header fields didn't change | Prepares two signatures: one for an unchanged body, and one with a null body recipe (SIG-009) | Picks one, or none. Reads the store entry only when it picks one (ORG-011) |
 | It needs the next signature, because its header fields changed | Reads the header fields of the original, and prepares the same two signatures with recipes for the header fields | Picks one |

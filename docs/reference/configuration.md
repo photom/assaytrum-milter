@@ -11,6 +11,7 @@ Every setting of assaytrum-milter: its key, its values, its default and the requ
 - [Listeners](#listeners)
 - [Signing domains and keys](#signing-domains-and-keys)
 - [Cloud ESPs](#cloud-esps)
+- [Field names](#field-names)
 - [Verifier milter](#verifier-milter)
 - [Signer milter](#signer-milter)
 - [Store](#store)
@@ -41,6 +42,7 @@ In the tables below, "None" as the default of a setting means that it is off whe
 | Size | A string of a whole number and one of the units `B`, `KiB`, `MiB` and `GiB`, such as `"50MiB"` (ADR 0024) |
 | Domain | A domain name with two or more labels and without a dot at the end, such as `company.test`. Internationalized labels are in Unicode or are A-labels |
 | Address | A mail address with such a domain, without a display name and without angle brackets, such as `bounces@company.test` |
+| Field name | The name of a header field without the colon, such as `Reply-To`. It has only visible ASCII characters and no colon (RFC 5322 §3.6.8) |
 | IP address | An IPv4 or IPv6 address. An IPv4 address in the form of IPv6, such as `::ffff:192.0.2.1`, is an error |
 | Network | An IP address, or an address and a prefix length, such as `192.0.2.0/24`. All bits after the prefix are zero |
 | Path | An absolute path |
@@ -60,8 +62,9 @@ A table for one role holds the settings that only this role uses. Settings that 
 | `[[listener]]` | [Listeners](#listeners), one table for each | Both |
 | `[[signing_domain]]`, `[[signing_domain.key]]` | [Signing domains and keys](#signing-domains-and-keys) | Both. Only the signer milter uses the keys |
 | `[[cloud_esp]]` with `users_mail`, `forwards` and `mailboxes` | [Cloud ESPs](#cloud-esps) | Both |
+| `[field_names]` | [Field names](#field-names) | Both |
 | `[verifier]`, `[verifier.actions]` | [Checks and actions](#verifier-milter) | Verifier milter |
-| `[signer]`, `[signer.dkim]`, `[signer.null_body_recipes]` | [Signatures](#signer-milter) | Signer milter |
+| `[signer]`, `[signer.require_mark]`, `[signer.null_body_recipes]`, `[signer.dkim]` | [Signatures](#signer-milter) | Signer milter |
 | `[store]`, `[store.s3]` | [Store](#store) | Both |
 | `[log]`, `[metrics]` | [Log and metrics](#log-and-metrics) | Both |
 | `[limits]`, `[assaytrum_limits]` | [Limits](#limits) | Both |
@@ -151,6 +154,15 @@ flowchart LR
 | `mailboxes.recipient_domains` | List of domains | Required in this table | The recipient domains of the mailboxes at this ESP | SIG-018, LIM-016 |
 | `mailboxes.nd` | Domain | None | The signing domain of the ESP that `nd=` of the next signature names. Without it, the signer milter writes a new MAIL FROM | SIG-018, SIG-019 |
 
+## Field names
+
+The table `[field_names]` gives the names of the milter's own header fields. Both milters need the same names (CFG-007).
+
+| Key in `[field_names]` | Value | Default | Meaning | Requirement |
+|---|---|---|---|---|
+| `assaytrum_id` | Field name of 3 to 64 characters that begins with `X-` | `"X-Assaytrum-ID"` | The field that carries the Assaytrum ID | CFG-007, ORG-005 |
+| `assaytrum_sign` | The same | `"X-Assaytrum-Sign"` | The field that marks a message for signing | CFG-007, SIG-028 |
+
 ## Verifier milter
 
 | Key in `[verifier]` | Value | Default | Meaning | Requirement |
@@ -192,6 +204,10 @@ SPF `temperror` and DMARC `temperror` have no key, because they follow from the 
 | `refuse_unsigned` | Switch | `false` | Refuses a message with a store entry when the signer milter can't add the DKIM2 signature that it needs | SIG-026 |
 | `verify_signatures` | Switch | `true` | Verifies each new signature with the public key before it goes into the message | SIG-012 |
 | `aliases` | List of addresses | None | Aliases with several recipients whose copies leave in separate transactions | SIG-006, LIM-017 |
+
+| Key in `[signer.require_mark]` | Value | Default | Meaning | Requirement |
+|---|---|---|---|---|
+| `own`, `mailing_list`, `relayed` | Switch | `false` | A message of this mail type needs the mark in X-Assaytrum-Sign to get a DKIM signature or the first DKIM2 signature | SIG-028 |
 
 | Key in `[signer.null_body_recipes]` | Value | Default | Meaning | Requirement |
 |---|---|---|---|---|
@@ -265,6 +281,7 @@ In this table, "a store" means that `store.type` is `"directory"` or `"s3"`. A s
 | `own_dmarc_quarantine`, `own_dmarc_reject` | A signing domain | The signing domains are the operator's own domains (ACT-013) |
 | A store | `dkim2` | The verifier milter stores a message only because of its DKIM2 result (ORG-001) |
 | `accept_without_store_entry`, `refuse_unsigned`, `aliases`, `[signer.null_body_recipes]` | A store | They have no effect on a message that needs no store entry |
+| `relayed` in `[signer.require_mark]` | A table `users_mail`, or a store | Without both, relayed mail gets no signature that needs the mark (SIG-021, SIG-023) |
 | `[[cloud_esp]]` | `users_mail`, `forwards` or `mailboxes` | It has no effect otherwise |
 | `users_mail` | `dkim` | The verifier milter recognizes users' mail by its DKIM signature (OUT-002), and `refuse_other_mail` would refuse all of it |
 | `forwards`, `mailboxes` | A store | The signer milter would never add the next signature (SIG-027), but it would still delay recipients (SIG-020) |
@@ -307,7 +324,8 @@ These rules hold only when the file has a listener with the role:
 | No network in `networks` of a cloud ESP lies completely inside `internal_networks` | Mail from there isn't checked (VFY-002), so the verifier milter would neither recognize nor refuse it |
 | `sign_with` holds `"dkim"` only for an RSA or an Ed25519 key | DKIM has no other algorithm (ENV-008) |
 | Each name in `oversign` is also in `header_fields` | assaytrum refuses other names |
-| `header_fields` doesn't hold X-Assaytrum-ID | The signer milter deletes this field (ORG-006) |
+| The two names in `[field_names]` differ | The milter couldn't tell the two fields apart |
+| `header_fields` holds neither of the names in `[field_names]` | The signer milter deletes these fields (ORG-006, SIG-030) |
 
 ### Limits that depend on each other
 
@@ -332,3 +350,5 @@ The milter starts in these cases, but writes a warning to the log:
 ## Changes while the milter runs
 
 A reload applies a changed file (CFG-003). `log.format` and the table `[metrics]` need a restart, because the milter sets up its log and its metrics only once.
+
+When a name in `[field_names]` changes, some messages can still be between the two milters with a field of the old name. The signer milter doesn't recognize this field. Without its Assaytrum ID, the message gets no next DKIM2 signature (SIG-008), and a mark under the old name doesn't count (SIG-028). The message also leaves with the old field.
