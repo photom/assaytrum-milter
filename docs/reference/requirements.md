@@ -46,7 +46,7 @@ flowchart LR
     last --> next["Internet and the<br/>operator's mailboxes"]
     first <-->|"milter protocol"| verifier["Verifier milter"]
     last <-->|"milter protocol"| signer["Signer milter"]
-    verifier -->|"results and<br/>original message"| store[("Directory or<br/>S3-compatible storage")]
+    verifier -->|"store entries with<br/>original messages"| store[("Directory or<br/>S3-compatible storage")]
     store --> signer
 ```
 
@@ -182,7 +182,7 @@ sequenceDiagram
 | ID | Requirement |
 |---|---|
 | ORG-001 | The verifier milter writes a store entry for each message that the signer milter may sign again, before it accepts the message. This is a message with DKIM2 PASS, or one that misses PASS only because an arrangement leaves the next signature to the operator (ACT-011), because of null body recipes from the operator's own signing domains, or because of both (2.9). The verifier milter doesn't know where a message will go, so the destination makes no difference. It writes no store entry for other messages: §12 forbids another signature on one that didn't pass, and one without DKIM2 fields needs no recipe. |
-| ORG-002 | A store entry holds the Assaytrum ID, the time, the results, the version of its format, the message and the number of lines in it (LIM-003). The message is byte for byte as the verifier milter received it, but without X-Assaytrum-ID fields. A store entry is one file or one S3 object, so no reader finds half of it. |
+| ORG-002 | A store entry holds the version of its format, the Assaytrum ID, the time, the reason why the message may get the next DKIM2 signature (ORG-001), and the message. The message is as the verifier milter received it, but without X-Assaytrum-ID fields. When it has more than `store_entry_size` bytes (LIM-001), the store entry holds only its header fields. A store entry is one file or one S3 object, so no reader finds half of it. [Store entry](store-entry.md) specifies the format. |
 | ORG-003 | The Assaytrum ID is `<MTA-ID>.<queue ID>.<random part>`. The random part has 128 bits from the operating system. The first two parts help an operator to find the message in the log of the MTA. They can name two messages, because Postfix uses its short queue IDs again by default (`enable_long_queue_ids = no`). The random part makes the Assaytrum ID unique, and nobody can guess the one of another message ([ADR 0008](../adr/0008-the-signer-milter-finds-the-original-by-an-assaytrum-id-with-a-random-part-in-an-x-header-field.md)). |
 | ORG-004 | The MTA-ID is the host name that the MTA sends in the macro `j`, unless the operator sets one for the listener. Several MTAs can share one milter process, and each then has its own MTA-ID. |
 | ORG-005 | The verifier milter puts the Assaytrum ID in an X-Assaytrum-ID field at the top of the message that it hands on. DKIM2 leaves `X-*` fields out of its hashes (§4), so the field needs no recipe. For this reason the name starts with `X-`, although RFC 6648 §3 advises against that in new names. |
@@ -198,11 +198,11 @@ sequenceDiagram
 | ID | Requirement |
 |---|---|
 | STO-001 | The operator chooses a directory, S3-compatible storage or no store. The verifier milter and the signer milter use the same one. Without a store, the signer milter can't add the next DKIM2 signature (SIG-027). An operator that doesn't use DKIM2, or that signs only its own mail, needs no store. |
-| STO-002 | In a directory, the verifier milter writes a store entry under a temporary name, syncs it to the disk and renames it. The directory can be on a file system that several hosts share. |
+| STO-002 | In a directory, the verifier milter writes a store entry under a temporary name, syncs it to the disk, renames it and syncs each directory that changed. The store entries are in subdirectories ([Store entry](store-entry.md#place-in-the-store)). The directory can be on a file system that several hosts share. |
 | STO-003 | For S3, the operator sets the endpoint, the region, the bucket, a key prefix, and whether the bucket goes in the path or in the host name. Requests are signed with AWS Signature Version 4. |
 | STO-004 | The milter checks the certificate of the S3 endpoint. It accepts an `http://` endpoint only when the operator allows it. |
 | STO-005 | The verifier milter only writes to S3, and the signer milter only reads, so the operator can give each of them credentials for that alone. |
-| STO-006 | Store entries expire (`store_entry_lifetime`). The verifier milter deletes expired ones from a directory. In S3, the operator sets a lifecycle rule, and a how-to guide shows one. |
+| STO-006 | Store entries expire (`store_entry_lifetime`). The verifier milter deletes expired ones from a directory, by the time of the last change to the file. In S3, the operator sets a lifecycle rule, and a how-to guide shows one. |
 | STO-007 | When the verifier milter can't write a store entry, it defers the message with 451 4.3.0. The operator can choose to accept the message without a store entry. |
 | STO-008 | When the signer milter can't reach the store, it defers the message with 451 4.3.0. |
 | STO-009 | When the milter has to keep a whole message until its end, the message stays in memory up to `message_memory` and goes into a temporary file when it is larger. The verifier milter keeps a message for its store entry, and the signer milter keeps one to compare the bodies. With a directory store, the verifier milter writes the file into the store (STO-002). All other temporary files are in `temp_directory`. The default is `/var/tmp`, because `/tmp` is in memory by default on Debian 13. The milter removes the name of such a file right after it opens the file. No file then stays behind when the milter stops early. The verifier milter also deletes temporary files in the store that are older than one day. |
@@ -240,7 +240,7 @@ flowchart TD
 | SIG-010 | When MAIL FROM is empty, as in the bounces of the last MTA, the signing domain of the first DKIM2 signature follows from the From field alone. The one of the next signature has to match a recipient in the highest signature (§7.1). |
 | SIG-004 | For DKIM, the signing domain is the From domain or a parent of it. When the operator has no key for them, it is the signing domain of the DKIM2 signature that the signer milter adds, or else the MAIL FROM domain or a parent of it. |
 | SIG-005 | A domain can have several keys at once, with different algorithms and selectors. With DKIM2, all keys of a domain sign in one field (practices draft §3.2). |
-| SIG-008 | When a message should get a DKIM2 signature and the signer milter can't add it, the message goes on, and the log says why. It keeps any DKIM signature that SIG-002, SIG-021, SIG-022 or SIG-023 gives it. This covers a missing store entry or original, a signing that stops with an error, and a changed body without a null body recipe while the From field names an outside sender (§11.2). When the message came in with DKIM2, a receiver that checks DKIM2 gets FAIL and may refuse it. |
+| SIG-008 | When a message should get a DKIM2 signature and the signer milter can't add it, the message goes on, and the log says why. It keeps any DKIM signature that SIG-002, SIG-021, SIG-022 or SIG-023 gives it. This covers a missing store entry, a changed body that needs a full recipe when the store entry has only the header fields (LIM-001), a signing that stops with an error, and a changed body without a null body recipe while the From field names an outside sender (§11.2). When the message came in with DKIM2, a receiver that checks DKIM2 gets FAIL and may refuse it. |
 | SIG-026 | The operator can choose to refuse, with a 550 reply, the messages of SIG-008 that have a store entry. The sender then hears of the failure. Without a store entry, MAIL FROM can be forged, and the bounce would go to someone who never sent the message. The signer milter never refuses a message with an empty MAIL FROM in this way, because a bounce is the only notice of a failure. |
 | SIG-009 | A body recipe puts removed lines back into the message, and each recipient can read them. The operator sets for each mail type whether every changed body gets a null body recipe instead. The default is yes for own mail and relayed mail, and no for mailing list mail. When a filter changes the body of relayed mail and leaves the From field of the outside sender, §11.2 allows only a null body recipe (1.4, 1.19). Mailing list mail should do without it: when the software writes an address of the list into the From field, the recipes restore the old body and the old From field, and the subscriber's system can check the original message (1.7). An exception is a list behind a filter that removes viruses or private text, because each subscriber could read them in the recipe (practices draft §7.6; [ADR 0015](../adr/0015-the-operator-turns-null-body-recipes-on-or-off-for-each-mail-type.md)). |
 | SIG-011 | For DKIM, the operator can set the header fields to sign, the lifetime of the signature and the canonicalization. The defaults are `relaxed/relaxed`, no expiration, and a list that names From once more than the message has it. |
@@ -345,7 +345,7 @@ These are settings with a default and a range. A value outside the range is an e
 
 | ID | Setting | Default | Range | When it is reached |
 |---|---|---|---|---|
-| LIM-001 | `store_entry_size`, bytes of one stored message | 50 MiB | 1 MiB to 1 GiB | The verifier milter checks the message as usual and writes a store entry without the original. By default, Postfix accepts messages up to 10,240,000 bytes, and Sendmail has no limit |
+| LIM-001 | `store_entry_size`, bytes of one stored message | 50 MiB | 1 MiB to 1 GiB | The verifier milter checks the message as usual, and the store entry holds only the header fields (ORG-002). The message can still get the next DKIM2 signature, except when its body changed and the mail type uses full recipes (SIG-009). By default, Postfix accepts messages up to 10,240,000 bytes, and Sendmail has no limit |
 | LIM-002 | `store_entry_lifetime` | 14 days | 1 hour to 14 days | The store entry is deleted. A DKIM2 signature fails 14 days after its time (§14.3), so an older one has no use |
 | LIM-003 | `compare_memory`, for all messages held to compare. Each message counts with its bytes plus 160 bytes for each of its lines | 512 MiB | 64 MiB to 64 GiB | The next message waits, and gets a 451 reply when `message_time` ends. A message that needs more than the whole limit goes on as in SIG-008 |
 | LIM-004 | `message_time`, for the end-of-message stage | 120 s | 30 s to 240 s | 451 reply |
@@ -373,7 +373,7 @@ These sizes are fixed:
 |---|---|---|
 | LIM-020 | MTA-ID | 1 to 63 letters, digits and hyphens. In a host name from the macro `j`, each dot becomes a hyphen, and only the first 63 characters count |
 | LIM-021 | Queue ID | 1 to 64 letters and digits, with their case kept |
-| LIM-022 | Random part | 26 characters of base32 |
+| LIM-022 | Random part | 26 characters of base32 (RFC 4648 §6), with small letters and without padding |
 
 A whole Assaytrum ID has at most 155 characters. It fits in a file name (255 bytes on the usual Linux file systems) and in an S3 key (1,024 bytes).
 

@@ -1,6 +1,6 @@
 # ADR 0004: A kept message is in memory up to a limit and in a temporary file above it
 
-- Status: Accepted
+- Status: Superseded by ADR 0029
 - Date: 2026-12-28
 - Affects: the module `kept`, ORG-002, STO-009, LIM-003 and LIM-023
 

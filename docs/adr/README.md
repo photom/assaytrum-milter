@@ -7,7 +7,7 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0001](0001-the-milter-answers-dns-questions-with-a-resolver-of-its-own.md) | The milter answers DNS questions with a resolver of its own | Accepted |
 | [0002](0002-the-verifier-milter-drives-each-check-itself-and-runs-the-lookups-in-tasks-of-their-own.md) | The verifier milter drives each check itself and runs the lookups in tasks of their own | Accepted |
 | [0003](0003-the-milter-sends-s3-requests-with-hyper-and-rustls-and-signs-them-itself.md) | The milter sends S3 requests with `hyper` and `rustls` and signs them itself | Accepted |
-| [0004](0004-a-kept-message-is-in-memory-up-to-a-limit-and-in-a-temporary-file-above-it.md) | A kept message is in memory up to a limit and in a temporary file above it | Accepted |
+| [0004](0004-a-kept-message-is-in-memory-up-to-a-limit-and-in-a-temporary-file-above-it.md) | A kept message is in memory up to a limit and in a temporary file above it | Superseded by ADR 0029 |
 | [0005](0005-the-signer-milter-prepares-the-signatures-that-a-message-may-need-and-picks-one-at-the-end.md) | The signer milter prepares the signatures that a message may need, and picks one at the end | Accepted |
 | [0006](0006-one-server-runs-the-listeners-of-both-roles.md) | One server runs the listeners of both roles | Accepted |
 | [0007](0007-the-metrics-go-out-through-the-crates-of-opentelemetry.md) | The metrics go out through the crates of OpenTelemetry | Accepted |
@@ -32,6 +32,10 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0026](0026-the-check-of-the-configuration-file-is-strict.md) | The check of the configuration file is strict | Accepted |
 | [0027](0027-a-signing-domain-can-have-several-bounce-addresses.md) | A signing domain can have several bounce addresses | Accepted |
 | [0028](0028-after-sigterm-the-milter-serves-its-connections-for-5-seconds-and-then-finishes-only-running-commands.md) | After `SIGTERM`, the milter serves its connections for 5 seconds and then finishes only running commands | Accepted |
+| [0029](0029-a-kept-message-is-in-memory-up-to-a-limit-and-the-signer-milter-counts-the-lines-of-the-original.md) | A kept message is in memory up to a limit, and the signer milter counts the lines of the original | Accepted |
+| [0030](0030-a-store-entry-begins-with-a-text-block-of-512-bytes-and-the-message-follows.md) | A store entry begins with a text block of 512 bytes, and the message follows | Accepted |
+| [0031](0031-the-store-entry-of-a-large-message-holds-its-header-fields.md) | The store entry of a large message holds its header fields | Accepted |
+| [0032](0032-a-directory-store-spreads-its-store-entries-over-1024-subdirectories.md) | A directory store spreads its store entries over 1,024 subdirectories | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.
