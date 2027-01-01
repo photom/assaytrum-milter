@@ -38,6 +38,8 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0032](0032-a-directory-store-spreads-its-store-entries-over-1024-subdirectories.md) | A directory store spreads its store entries over 1,024 subdirectories | Accepted |
 | [0033](0033-the-operator-can-have-the-signer-milter-sign-only-marked-messages.md) | The operator can have the signer milter sign only marked messages | Accepted |
 | [0034](0034-the-operator-can-set-the-names-of-the-milters-own-header-fields-and-each-name-begins-with-x.md) | The operator can set the names of the milter's own header fields, and each name begins with `X-` | Accepted |
+| [0035](0035-each-signer-milter-has-a-rest-api-for-its-signing-keys-and-a-web-server-in-front-of-it-handles-tls.md) | Each signer milter has a REST API for its signing keys, and a web server in front of it handles TLS | Accepted |
+| [0036](0036-the-key-api-selects-only-keys-that-are-in-dns-and-takes-a-new-key-under-an-old-selector-after-14-days.md) | The key API selects only keys that are in DNS, and takes a new key under an old selector after 14 days | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.

@@ -6,6 +6,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 
 - [The milter and its surroundings](#the-milter-and-its-surroundings)
 - [Messages and signatures](#messages-and-signatures)
+- [Signing keys](#signing-keys)
 - [The store](#the-store)
 - [Results and actions](#results-and-actions)
 
@@ -28,7 +29,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Last MTA | The operator's MTA that hands a message to the next hop. Nothing changes the message after it | [ROL-003](requirements.md#roles) |
 | Next hop | The mail server that receives a message from the last MTA. It is outside the operator's systems, or it holds the operator's own mailboxes | [Constraints](constraints.md#added-header-fields-and-the-next-hop) |
 | End-of-message stage | The time after the MTA has passed the whole message, while it waits for the milter to answer. The milter adds header fields and gives its reply in this stage | [FAI-002](requirements.md#failures-and-time) |
-| Resolver | The part of the milter that answers the DNS questions of a check. It asks a recursive server, which finds the answer in the DNS for it | [RSV-001](requirements.md#dns), [Architecture](../explanation/architecture.md#the-resolver) |
+| Resolver | The part of the milter that answers the DNS questions of a check and looks up the key records for the key API. It asks a recursive server, which finds the answer in the DNS for it | [RSV-001](requirements.md#dns), [Architecture](../explanation/architecture.md#the-resolver) |
 | Lookup | One DNS question that the resolver asks, with all its tries. Several messages can wait for the same one | [RSV-006](requirements.md#dns), [LIM-019](requirements.md#limits) |
 
 ## Messages and signatures
@@ -50,6 +51,18 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Next signature | A DKIM2 signature that the signer milter adds after those of other systems, because the message or its envelope changed | [SIG-016, SIG-027](requirements.md#the-next-dkim2-signature) |
 | Highest signature | The DKIM2 signature with the highest `i=`, which is the newest one of a message. The next hop compares it with the envelope | [SIG-014](requirements.md#the-next-dkim2-signature) |
 | Prepared signature | A signature that the signer milter begins at the end of the header fields, because the message may need it. It uses the private key only when it picks the signature at the end of the message | [Architecture](../explanation/architecture.md#a-message-in-the-signer-milter) |
+
+## Signing keys
+
+| Term | Meaning | Defined in |
+|---|---|---|
+| Key API | The REST API of a signer milter. A rotation system adds, lists, selects and removes signing keys with it | [ROT-002](requirements.md#key-rotation), [Key API](key-api.md) |
+| Rotation system | A program of the operator that changes the signing keys regularly. It makes the keys, publishes the public keys in DNS, and sends the private keys to each signer milter | [ROT-004](requirements.md#key-rotation) |
+| Key file | A PEM file with one private key that the configuration file names | [CFG-004](requirements.md#configuration), [Configuration file](configuration.md#key-files) |
+| Key directory | The directory where the milter saves the keys that come through the key API. The store is another place | [ROT-005](requirements.md#key-rotation) |
+| Selection, selected key | The selection of a signing domain names the keys that sign for it. Only a selected key signs | [ROT-006](requirements.md#key-rotation) |
+| Token | The secret text that each request to the key API carries | [ROT-003](requirements.md#key-rotation) |
+| Fingerprint | The SHA-256 hash of a public key. It shows whether two hosts have the same key | [Key API](key-api.md#the-description-of-a-key) |
 
 ## The store
 

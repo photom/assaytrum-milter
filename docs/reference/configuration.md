@@ -14,6 +14,7 @@ Every setting of assaytrum-milter: its key, its values, its default and the requ
 - [Field names](#field-names)
 - [Verifier milter](#verifier-milter)
 - [Signer milter](#signer-milter)
+- [Key API](#key-api)
 - [Store](#store)
 - [Log and metrics](#log-and-metrics)
 - [Limits](#limits)
@@ -65,6 +66,7 @@ A table for one role holds the settings that only this role uses. Settings that 
 | `[field_names]` | [Field names](#field-names) | Both |
 | `[verifier]`, `[verifier.actions]` | [Checks and actions](#verifier-milter) | Verifier milter |
 | `[signer]`, `[signer.require_mark]`, `[signer.null_body_recipes]`, `[signer.dkim]` | [Signatures](#signer-milter) | Signer milter |
+| `[key_api]` | [Key API](#key-api) | Signer milter |
 | `[store]`, `[store.s3]` | [Store](#store) | Both |
 | `[log]`, `[metrics]` | [Log and metrics](#log-and-metrics) | Both |
 | `[limits]`, `[assaytrum_limits]` | [Limits](#limits) | Both |
@@ -75,6 +77,7 @@ A table for one role holds the settings that only this role uses. Settings that 
 |---|---|---|---|---|
 | `authserv_id` | An authserv-id of RFC 8601 §2.2 | Required for the verifier milter | The authserv-id of the operator, normally its domain name (RFC 8601 §2.5). The verifier milter writes it, and the signer milter looks for it | VFY-003, OUT-008 |
 | `temp_directory` | Path | `/var/tmp` | Where temporary files go | STO-009 |
+| `dns_servers` | List of IP addresses, each with an optional port, such as `"127.0.0.1"` or `"[::1]:5353"` | The servers of `/etc/resolv.conf` | The recursive servers for the checks and for the key API. The default port is 53 | RSV-001, ROT-007 |
 
 ## Listeners
 
@@ -95,9 +98,10 @@ Each `[[signing_domain]]` table is one signing domain of the operator. The verif
 | Key | Value | Default | Meaning | Requirement |
 |---|---|---|---|---|
 | `name` | Domain | Required | The signing domain, `d=` in a signature | SIG-001, LIM-012 |
+| `keys_from` | `"file"` or `"api"` | `"file"` | Whether its keys are in the tables below or come through the [key API](#key-api) | ROT-001 |
 | `bounce_addresses` | List of addresses | None | The addresses that the signer milter can write into MAIL FROM for changed mail to a cloud mailbox. They have to [fit the recipients](#bounce-addresses) | SIG-018 |
 
-Each `[[signing_domain.key]]` table is one key of the signing domain above it. Only a process with a listener of the signer milter needs the keys. Any other process doesn't open their files.
+Each `[[signing_domain.key]]` table is one key of the signing domain above it. With `"api"` in `keys_from`, the domain has no such table. Only a process with a listener of the signer milter needs the keys. Any other process doesn't open their files.
 
 | Key | Value | Default | Meaning | Requirement |
 |---|---|---|---|---|
@@ -170,7 +174,6 @@ The table `[field_names]` gives the names of the milter's own header fields. Bot
 | `spf`, `dkim`, `dkim2`, `dmarc` | Switch | `true` | Runs this check | VFY-001 |
 | `dmarc_rfc` | `9989` or `7489` | `9989` | The RFC that DMARC follows | VFY-004 |
 | `public_suffix_list_file` | Path | `/var/lib/assaytrum-milter/public_suffix_list.dat` | Where the milter saves the Public Suffix List, when DMARC follows RFC 7489 | VFY-006 |
-| `dns_servers` | List of IP addresses, each with an optional port, such as `"127.0.0.1"` or `"[::1]:5353"` | The servers of `/etc/resolv.conf` | The recursive servers for the checks. The default port is 53 | RSV-001 |
 | `internal_networks` | List of networks | None | Mail from these addresses isn't checked | VFY-002 |
 | `trusted_signing_domains` | List of domains | None | Signing domains of others whose null body recipes the operator trusts | ACT-005, LIM-018 |
 | `accept_without_store_entry` | Switch | `false` | Accepts a message whose store entry can't be written | STO-007 |
@@ -221,11 +224,22 @@ SPF `temperror` and DMARC `temperror` have no key, because they follow from the 
 | `canonicalization` | `"relaxed/relaxed"`, `"relaxed/simple"`, `"simple/relaxed"` or `"simple/simple"` | `"relaxed/relaxed"` | The canonicalization of the header section and of the body | SIG-011 |
 | `lifetime` | Time, `1h` to `365d` | None | How long the signature is valid, written as `x=` | SIG-011 |
 
+## Key API
+
+The table `[key_api]` turns on the [key API](key-api.md) of the signer milter. A process without a listener of the signer milter ignores it and doesn't open its files.
+
+| Key in `[key_api]` | Value | Default | Meaning | Requirement |
+|---|---|---|---|---|
+| `address` | A loopback address: an IPv4 address that begins with `127.`, or `::1` | `127.0.0.1` | The address where the milter waits for requests | ROT-003 |
+| `port` | 1 to 65,535 | Required | The TCP port | ROT-003 |
+| `token_file` | Path | Required | A file with the token. It has one line of 32 to 512 letters, digits and the characters `-`, `.`, `_`, `~`, `+` and `/`, and `=` only at the end (RFC 6750 §2.1) | ROT-003, CFG-004 |
+| `directory` | Path | `/var/lib/assaytrum-milter/keys` | The key directory. The milter creates it when it is missing, and no other program writes to it | ROT-005 |
+
 ## Store
 
 | Key in `[store]` | Value | Default | Meaning | Requirement |
 |---|---|---|---|---|
-| `type` | `"directory"`, `"s3"` or `"none"` | Required when the verifier milter checks DKIM2, or when a key of the signer milter signs with DKIM2 | Where the store entries are | STO-001 |
+| `type` | `"directory"`, `"s3"` or `"none"` | Required when the verifier milter checks DKIM2, when a key of the signer milter signs with DKIM2, or when a signing domain has `"api"` in `keys_from` | Where the store entries are | STO-001 |
 | `directory` | Path | Required for `"directory"` | The directory | STO-002 |
 
 The table `[store.s3]` belongs to the type `"s3"`:
@@ -290,7 +304,9 @@ In this table, "a store" means that `store.type` is `"directory"` or `"s3"`. A s
 | `bounce_addresses` | A table `mailboxes` without `nd` | Nothing else uses them |
 | `refuse_other_mail` | `networks`, and `users_mail` or `forwards` | The verifier milter recognizes the mail of the ESP by its addresses. Without one of the two tables, it would refuse all of it |
 | `networks` | `refuse_other_mail` | Nothing else uses them |
-| `[signer.dkim]` | A key with `"dkim"` in `sign_with` | It has no effect otherwise |
+| `[signer.dkim]` | A key with `"dkim"` in `sign_with`, or a signing domain with `"api"` in `keys_from` | It has no effect otherwise |
+| `"api"` in `keys_from` | `[key_api]` | The keys couldn't get to the milter |
+| `[key_api]` | A signing domain with `"api"` in `keys_from` | It has no effect otherwise |
 | `store.directory`, `[store.s3]` | The `store.type` of the same name | The file would name a place that the milter doesn't use |
 | An `endpoint` with `http://` | `allow_http` | STO-004 |
 | `allow_http` | An `endpoint` with `http://` | It has no effect otherwise |
@@ -306,24 +322,29 @@ These rules hold only when the file has a listener with the role:
 | Role | Rule | Reason |
 |---|---|---|
 | `"verifier"` | At least one of `spf`, `dkim`, `dkim2` and `dmarc` is on | The verifier milter would have no result to write |
-| `"signer"` | There is at least one signing domain, and each one has at least one key | The signer milter has nothing to sign with otherwise |
+| `"signer"` | There is at least one signing domain, and each one with `"file"` in `keys_from` has at least one key | The signer milter has nothing to sign with otherwise |
 | `"signer"` | A signing domain with `bounce_addresses` has a key with `"dkim2"` in `sign_with`, and so has the one in `forwards.nd` | The next signature needs this key (SIG-018, SIG-024) |
-| `"signer"` | With `mailboxes.nd` or `refuse_unsigned`, at least one signing domain has such a key | Without it, no message gets the signature with `nd=` (SIG-019), and `refuse_unsigned` refuses each message that needs the next signature (SIG-026) |
+| `"signer"` | With `mailboxes.nd` or `refuse_unsigned`, at least one signing domain has such a key, or has `"api"` in `keys_from` | Without it, no message gets the signature with `nd=` (SIG-019), and `refuse_unsigned` refuses each message that needs the next signature (SIG-026) |
 | `"signer"` | `authserv_id` is set when there is a listener for relayed mail and a table `users_mail` | OUT-008 |
-| `"signer"` | The signer milter can sign a test message for each signing domain, with all its keys and within the limits | This finds a broken key file, a selector that makes no valid DNS name, and a limit that is too low for the signatures (CFG-006) |
+| `"signer"` | The signer milter can sign a test message for each signing domain that has keys, with all its keys and within the limits | This finds a broken key file, a selector that makes no valid DNS name, and a limit that is too low for the signatures (CFG-006) |
+
+For a signing domain with `"api"` in `keys_from`, these rules look at the selected keys, at the start, on a reload and for each new selection (ROT-007). A domain without a selected key breaks none of them.
 
 ### Names, addresses and fields
 
 | Rule | Reason |
 |---|---|
 | When two listeners have the same port, neither address covers the other. `0.0.0.0` covers each IPv4 address, and `::` each IPv4 and IPv6 address | Linux gives the port to only one of them |
+| The key API doesn't have the address and port of a listener, and no listener with its port covers its address | The same |
 | No two signing domains have the same `name`, and no two keys of one signing domain the same `selector` | Two keys would have the same name in DNS |
+| A signing domain with `"api"` in `keys_from` has no table `[[signing_domain.key]]` | It would have keys of both kinds (ROT-001) |
 | A bounce address belongs to only one signing domain | The address decides which domain signs |
 | No two cloud ESPs have the same `name` | The log couldn't tell them apart |
 | A recipient domain is in only one `mailboxes` table | The signer milter couldn't choose between two ways (SIG-020) |
 | No network in `networks` of a cloud ESP lies completely inside `internal_networks` | Mail from there isn't checked (VFY-002), so the verifier milter would neither recognize nor refuse it |
 | `sign_with` holds `"dkim"` only for an RSA or an Ed25519 key | DKIM has no other algorithm (ENV-008) |
 | Each name in `oversign` is also in `header_fields` | assaytrum refuses other names |
+| The key directory and the directory store are different, and neither is inside the other | The verifier milter deletes old files in the store (STO-006, STO-009) |
 | The two names in `[field_names]` differ | The milter couldn't tell the two fields apart |
 | `header_fields` holds neither of the names in `[field_names]` | The signer milter deletes these fields (ORG-006, SIG-030) |
 
@@ -345,10 +366,13 @@ The milter starts in these cases, but writes a warning to the log:
 |---|---|---|
 | No bounce address [fits](#bounce-addresses) a domain in `mailboxes.recipient_domains`. With `mailboxes.nd`, no signing domain with a key for DKIM2 is this domain or a parent of it | Changed mail that arrived for this domain gets no next signature | An alias can lead to a domain in which no mail arrives |
 | A domain in `users_mail.from_domains` is neither a signing domain nor a subdomain of one | The DKIM signature of this mail names another domain (SIG-004) | The operator may have no key for the domain |
+| A signing domain with `"api"` in `keys_from` has no selected key | The signer milter defers its mail (ROT-010) | The keys come through the key API after the start |
 | An RSA key has fewer than 2,048 bits | The signature is weaker than RFC 8301 §3.2 recommends | ENV-008 allows it |
 
 ## Changes while the milter runs
 
-A reload applies a changed file (CFG-003). `log.format` and the table `[metrics]` need a restart, because the milter sets up its log and its metrics only once.
+A reload applies a changed file (CFG-003). `log.format` and the tables `[metrics]` and `[key_api]` need a restart, because the milter sets up its log, its metrics and the key API only once. A reload reads the token file again, so the token can change without a restart.
+
+The key API never changes the configuration file, and a reload never changes the keys that came through the API. They stay in the key directory when the file no longer names their signing domain, or when its `keys_from` changes to `"file"`. When the domain takes its keys from the API again, the old selection holds.
 
 When a name in `[field_names]` changes, some messages can still be between the two milters with a field of the old name. The signer milter doesn't recognize this field. Without its Assaytrum ID, the message gets no next DKIM2 signature (SIG-008), and a mark under the old name doesn't count (SIG-028). The message also leaves with the old field.

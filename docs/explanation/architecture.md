@@ -9,6 +9,7 @@ How assaytrum-milter is put together. The rules are in the [requirements](../ref
 - [Modules](#modules)
 - [A message in the verifier milter](#a-message-in-the-verifier-milter)
 - [A message in the signer milter](#a-message-in-the-signer-milter)
+- [Signing keys](#signing-keys)
 - [Kept messages](#kept-messages)
 - [The resolver](#the-resolver)
 - [The HTTP client](#the-http-client)
@@ -30,7 +31,11 @@ flowchart LR
         verifier --> resolver["Resolver"]
         verifier --> stores["Store access"]
         signer --> stores
+        keyapi["Key API"] -->|"selected keys"| signer
+        keyapi --> resolver
     end
+    rotation["Rotation system"] -->|"HTTPS"| web["Apache or NGINX"]
+    web -->|"HTTP"| keyapi
     resolver <-->|"UDP, TCP"| dns["Recursive DNS<br/>server"]
     stores <-->|"files or HTTPS"| store[("Store")]
 ```
@@ -41,7 +46,7 @@ Each library has one job, and the program connects them:
 |---|---|
 | miltertrum | Speaks the milter protocol, and calls the program for each step of a message |
 | assaytrum | Checks and signs messages. It opens no file and no connection, and leaves each decision to its caller |
-| assaytrum-milter | Decides what happens to a message, answers DNS questions, and writes and reads the store entries |
+| assaytrum-milter | Decides what happens to a message, answers DNS questions, writes and reads the store entries, and takes new signing keys |
 
 ## One server for all listeners
 
@@ -62,6 +67,7 @@ flowchart TB
         dns["dns"]
         store["store"]
         http["http"]
+        keyapi["key_api"]
         telemetry["telemetry"]
     end
     subgraph roles["Roles"]
@@ -87,9 +93,10 @@ flowchart TB
 | `dns` | The resolver | RSV-001 to RSV-010 |
 | `store` | Reads and writes store entries in a directory or in S3 | STO-001 to STO-008 |
 | `http` | The HTTP client for S3, the Public Suffix List and the metrics | STO-004, LOG-003 |
-| `telemetry` | The log and the metrics | LOG-001 to LOG-003 |
+| `key_api` | The key API and the key directory | ROT-002 to ROT-009, LIM-025, LIM-026 |
+| `telemetry` | The log and the metrics | LOG-001 to LOG-004 |
 | `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-006, OUT-001 to OUT-008, SIG-030 |
-| `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-030 |
+| `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-030, ROT-010 |
 | `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-024 |
 | `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-015 |
 | `entry` | The Assaytrum ID and the [format of a store entry](../reference/store-entry.md) | ORG-002 to ORG-007 |
@@ -163,6 +170,43 @@ When the highest signature has `nd=`, the signer milter adds the next one also t
 Mail to a cloud mailbox normally has no change (1.2). The signer milter then doesn't read the store, so this mail also passes when the store can't be reached.
 
 The operator can't add a signature to mail that a cloud ESP forwards and signs (2.4). Its MAIL FROM doesn't match a recipient in the highest signature, and assaytrum stops each signing with `CustodyBroken`, whether the message changed or not. The signer milter then looks for changes with a signing whose MAIL FROM and signing domain fit the highest signature. It never adds that signature to the message.
+
+## Signing keys
+
+The keys of a signing domain are in files, or they come through the key API (ROT-001, [ADR 0035](../adr/0035-each-signer-milter-has-a-rest-api-for-its-signing-keys-and-a-web-server-in-front-of-it-handles-tls.md)). The rest of this section is about the key API.
+
+Each signer milter has its own key API and its own key directory. It knows nothing about other hosts, and needs no shared file system for its keys. The rotation system does each step on every host:
+
+```mermaid
+sequenceDiagram
+    participant R as Rotation system
+    participant A as Signer milter on host A
+    participant B as Signer milter on host B
+    participant D as DNS
+    Note over A,B: key1 signs
+    R->>A: Add key2
+    R->>B: Add key2
+    R->>D: Publish the public key of key2
+    R->>A: Select key2
+    A->>D: Look up the key record of key2
+    A->>R: key2 is selected
+    Note over A,B: A signs with key2, B still with key1
+    R->>B: Select key2
+    B->>D: Look up the key record of key2
+    B->>R: key2 is selected
+    R->>A: List the keys
+    R->>B: List the keys
+    Note over R: Both hosts have switched
+    Note over R,D: After 14 days, key1 can get a new key
+```
+
+The two hosts switch at different times. This does no harm, because both public keys are in DNS. A host that is down during a step goes on signing with `key1` when it comes back. Its signatures still verify as long as the public key of `key1` stays in DNS. The rotation system therefore lists the keys of each host before it removes or changes that public key (ROT-004).
+
+Before a selection takes effect, the signer milter makes a test signature with each key and verifies it with the key record in DNS (ROT-007, [ADR 0036](../adr/0036-the-key-api-selects-only-keys-that-are-in-dns-and-takes-a-new-key-under-an-old-selector-after-14-days.md)). This finds a key that isn't in DNS yet, and a host that has missed a new key under an old selector.
+
+The program saves the selection in the key directory and then replaces the selected keys that it holds in memory. These keys aren't a part of the settings that miltertrum publishes. A new selection therefore reads no configuration file that the operator is still editing, and it can't undo a reload that runs at the same moment. An SMTP session takes the settings and the selected keys at its start (ROT-006).
+
+The key API is a small HTTP server of `hyper`, which the program already uses as a client. It runs on the same threads as the milter, and its few connections have a limit of their own (LIM-026).
 
 ## Kept messages
 
@@ -266,10 +310,11 @@ A role returns a decision or an error, and `milter` turns each error into a 4xx 
 
 | Error | Verifier milter | Signer milter |
 |---|---|---|
-| DNS gives no answer | Temporary error of the check (ACT-004, ACT-007, ACT-014) | Asks no DNS question |
+| DNS gives no answer | Temporary error of the check (ACT-004, ACT-007, ACT-014) | Asks no DNS question for a message |
 | A limit of assaytrum is reached | The action for SPF `fail`, DMARC `threat` or DKIM2 PERMERROR (ACT-001, ACT-010, ACT-015) | The message goes on without the signature (SIG-008) |
 | The store can't be reached | 451, or no store entry (STO-007) | 451, only for a message that needs the next signature (ORG-011, STO-008) |
 | The disk for temporary files is full | 451, or no store entry (STO-007) | 451 (FAI-001) |
+| The signing domain has no selected key | Makes no signature | 451 (ROT-010) |
 | A signature can't be made | Makes no signature | The message goes on without it, or is refused (SIG-008, SIG-026) |
 | `message_time` ends | 451 (LIM-004) | 451 (LIM-004) |
 
@@ -281,7 +326,7 @@ On `SIGHUP`, miltertrum calls the loader of the program. The loader reads the fi
 
 The cache of the resolver survives a reload, unless the DNS servers change.
 
-On `SIGTERM`, miltertrum takes no new connection and serves the open ones for 5 seconds more. After that, it finishes only the commands that are still running (FAI-004, [ADR 0028](../adr/0028-after-sigterm-the-milter-serves-its-connections-for-5-seconds-and-then-finishes-only-running-commands.md)). Lookups and kept messages end with the process.
+On `SIGTERM`, miltertrum takes no new connection and serves the open ones for 5 seconds more. After that, it finishes only the commands that are still running (FAI-004, [ADR 0028](../adr/0028-after-sigterm-the-milter-serves-its-connections-for-5-seconds-and-then-finishes-only-running-commands.md)). Lookups and kept messages end with the process. The key API takes no new request after `SIGTERM`, and finishes the one that it works on.
 
 ## Outside crates
 
@@ -291,8 +336,8 @@ Each crate that the program uses is code that somebody else can change, so the p
 |---|---|
 | `miltertrum`, `assaytrum` | The milter protocol, and checks and signatures |
 | `tokio` | The runtime, on which miltertrum runs too |
-| `toml`, `serde` | The configuration file |
-| `hyper`, `rustls`, `aws-lc-rs` and their helpers | HTTPS |
+| `toml`, `serde`, `serde_json` | The configuration file, and the bodies of the key API |
+| `hyper`, `rustls`, `aws-lc-rs` and their helpers | HTTPS, and the HTTP server of the key API |
 | `getrandom` | Random numbers of the operating system, for Assaytrum IDs, DNS questions and RSA and ML-DSA signatures |
 | `tracing`, `tracing-subscriber` | The log |
 | `opentelemetry` with its `sdk` and `otlp` crates | The metrics ([ADR 0007](../adr/0007-the-metrics-go-out-through-the-crates-of-opentelemetry.md)) |
