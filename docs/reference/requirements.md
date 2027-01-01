@@ -108,6 +108,7 @@ Out of scope:
 | CFG-004 | Private keys and the S3 credentials are in files of their own, never in the TOML file or on the command line. The milter refuses such a file when users other than its owner and its group can read it. |
 | CFG-005 | A setting belongs to the process or to one role. Only the address, the role, the mail type (ROL-005) and the MTA-ID (ORG-004) belong to a listener. An operator that needs different settings for two listeners of one role runs a second process with its own file ([ADR 0021](../adr/0021-a-listener-has-only-its-address-role-mail-type-and-mta-id-and-all-other-settings-belong-to-a-role-or-the-process.md)). |
 | CFG-006 | The check of the settings is strict. The milter takes a value only in the form that [Configuration file](configuration.md#values) gives, and never corrects or ignores one. Settings that contradict each other are errors too, and so are settings that can't have an effect. The same document lists [these rules](configuration.md#rules-between-settings). With a listener of the signer milter, the milter also signs a test message for each signing domain and verifies the signatures. It reports all errors that it finds, and only warns when it can't know whether a setting is wrong ([ADR 0026](../adr/0026-the-check-of-the-configuration-file-is-strict.md)). |
+| CFG-007 | The operator can set other names for the X-Assaytrum-ID field (ORG-005) and the X-Assaytrum-Sign field (SIG-028). Each name begins with `X-`, because DKIM2 leaves fields with such a name out of its hashes (draft-12 §4). The verifier milter and the signer milter need the same names. Otherwise the signer milter finds no store entry (SIG-008), and the Assaytrum ID leaves the operator's systems. The documents use the default names ([ADR 0034](../adr/0034-the-operator-can-set-the-names-of-the-milters-own-header-fields-and-each-name-begins-with-x.md)). |
 
 ### Checking mail
 
@@ -209,7 +210,7 @@ sequenceDiagram
 
 ### Signing
 
-The mail type of the listener (ROL-005) decides which messages get the operator's signatures. A DKIM2 signature is either the first one of a message, or the next one after those of other systems. The signer milter chooses as follows, and each next signature also needs a store entry (SIG-027):
+The mail type of the listener (ROL-005) decides which messages get the operator's signatures. The operator can limit this to marked messages (SIG-028). A DKIM2 signature is either the first one of a message, or the next one after those of other systems. The signer milter chooses as follows, and each next signature also needs a store entry (SIG-027):
 
 ```mermaid
 flowchart TD
@@ -235,6 +236,9 @@ flowchart TD
 | SIG-002 | Each message of own mail gets a DKIM signature and the first DKIM2 signature. |
 | SIG-022 | Each message of mailing list mail gets a DKIM signature, because a list should sign what it distributes (RFC 6377 §5.8). It gets the first DKIM2 signature only when its From domain is one of the operator's (1.9). |
 | SIG-023 | Users' mail (OUT-002) among the relayed mail gets the same signatures as own mail. The signer milter adds nothing to other relayed mail without DKIM2 fields. That mail comes from outside senders, and a stranger could otherwise get the signature of the operator by naming its domain in the From field. |
+| SIG-028 | For each mail type, the operator can have the signer milter sign only marked messages. A message is marked when its topmost X-Assaytrum-Sign field has the value `yes`, in small letters. Spaces and tabs around the value don't count. A message without the mark gets no DKIM signature and no first DKIM2 signature, even where SIG-002, SIG-021, SIG-022 or SIG-023 gives it one, and the log says so. The mark never adds a signature that these requirements don't give, because an outside sender can write the field too. The setting is off by default. When it is on, a message that has lost the field goes on unsigned and can fail DMARC ([ADR 0033](../adr/0033-the-operator-can-have-the-signer-milter-sign-only-marked-messages.md)). |
+| SIG-029 | A message with an empty MAIL FROM needs no mark, because an MTA normally writes its bounces without the field. The next DKIM2 signature needs none either: a changed message without it gets FAIL at the next hop. |
+| SIG-030 | The verifier milter deletes all X-Assaytrum-Sign fields from a message, unless it is users' mail (OUT-002) or comes from an internal network (VFY-002). These two come from the operator's own users and systems, which may mark a message. The signer milter deletes the fields of every message before it leaves, also when it needs no mark. |
 | SIG-015 | The first DKIM2 signature goes to a message that has no DKIM2 fields (§12), also when it already has a DKIM signature. |
 | SIG-003 | For DKIM2, the signing domain is the MAIL FROM domain or a parent of it (§10.8). For a first signature or after a new From field, it also has to fit the From domain (§12.4). |
 | SIG-010 | When MAIL FROM is empty, as in the bounces of the last MTA, the signing domain of the first DKIM2 signature follows from the From field alone. The one of the next signature has to match a recipient in the highest signature (§7.1). |
@@ -384,6 +388,7 @@ The operator can also set each of [assaytrum's limits](https://github.com/photom
 | Limitation | Effect |
 |---|---|
 | List software can drop the X-Assaytrum-ID field, or write a new message, such as a digest | The signer milter finds no store entry (SIG-008), or signs the message as a new one |
+| Software in front of the signer milter can drop the X-Assaytrum-Sign field | When the operator lets only marked messages be signed, the message goes on without its DKIM signature and its first DKIM2 signature (SIG-028) |
 | A filter changes a message that a cloud ESP has signed with DKIM2 | The next hop gets FAIL, because another signature would break the chain of custody (§7.1). The ESP therefore leaves users' mail without a DKIM2 signature (2.1), and forwarded mail needs an arrangement (2.8) |
 | A forwarded message has no DKIM2 fields | It goes on without a signature of the operator (SIG-023). The DKIM signature of its sender still passes if nothing changed the message |
 | An MTA forwards a message with DKIM2 and keeps the MAIL FROM of the sender | The signer milter adds nothing (SIG-025), and a next hop that checks DKIM2 gets FAIL (§12.2) |

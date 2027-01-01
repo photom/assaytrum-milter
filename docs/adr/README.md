@@ -36,6 +36,8 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0030](0030-a-store-entry-begins-with-a-text-block-of-512-bytes-and-the-message-follows.md) | A store entry begins with a text block of 512 bytes, and the message follows | Accepted |
 | [0031](0031-the-store-entry-of-a-large-message-holds-its-header-fields.md) | The store entry of a large message holds its header fields | Accepted |
 | [0032](0032-a-directory-store-spreads-its-store-entries-over-1024-subdirectories.md) | A directory store spreads its store entries over 1,024 subdirectories | Accepted |
+| [0033](0033-the-operator-can-have-the-signer-milter-sign-only-marked-messages.md) | The operator can have the signer milter sign only marked messages | Accepted |
+| [0034](0034-the-operator-can-set-the-names-of-the-milters-own-header-fields-and-each-name-begins-with-x.md) | The operator can set the names of the milter's own header fields, and each name begins with `X-` | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.
