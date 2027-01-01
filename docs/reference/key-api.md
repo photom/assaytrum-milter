@@ -110,7 +110,7 @@ The milter checks the token first, so a request without the right one learns not
 | Status | `error` | When |
 |---|---|---|
 | 400 | `bad_request` | The path or the body doesn't have the form of this page |
-| 401 | `unauthorized` | The request has no token or a wrong one. The answer has the field `WWW-Authenticate` with the value `Bearer` |
+| 401 | `unauthorized` | The request has no token or a wrong one. The answer has the field `WWW-Authenticate` with the value `Bearer realm="assaytrum-milter"`. After a wrong token, `error="invalid_token"` follows, separated by a comma (RFC 6750 §3) |
 | 404 | `not_found` | The API has no such path |
 | 404 | `unknown_domain` | The configuration file has no signing domain with this name and `"api"` in `keys_from` |
 | 404 | `unknown_key` | The signing domain has no key with this selector. A selection or a removal can cause this |
