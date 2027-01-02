@@ -11,4 +11,6 @@ pub mod settings;
 pub mod verifier;
 
 #[cfg(test)]
+mod checked;
+#[cfg(test)]
 mod random;

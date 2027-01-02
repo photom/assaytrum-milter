@@ -1,0 +1,99 @@
+//! Checks and signatures of assaytrum for the tests, with prepared DNS records.
+
+use assaytrum::{
+    Answer, Check, CheckOptions, CheckResults, DocumentLimits, Envelope, Kind, MemorySigner,
+    PastedRecords, Question, Request, Signing, SigningOptions, SigningOutcome, SnapshotResolver,
+    SuffixAnswer, VerificationTime,
+};
+
+/// The time of each signature and each check, in Unix seconds.
+pub(crate) const TIME: u64 = 1_800_000_000;
+
+/// The example key of RFC 8463 Appendix A.1.
+pub(crate) const KEY: [u8; 32] = [
+    0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c, 0xc4,
+    0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60,
+];
+
+/// A DNS record at `name` with the public key of [`KEY`].
+pub(crate) fn key_record(name: &str) -> String {
+    format!("{name}. TXT \"k=ed25519; p=11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\"\n")
+}
+
+/// The message with the signatures of these options above its header fields.
+pub(crate) fn sign(keys: &MemorySigner, options: SigningOptions, message: &str) -> String {
+    let mut signing = Signing::new(options).unwrap();
+    signing.whole_message(message.as_bytes()).unwrap();
+    for request in signing.take_requests() {
+        let signature = keys.sign_now(&request, None);
+        signing.answer(request.id, signature).unwrap();
+    }
+    let results = signing.take_results().unwrap();
+    let mut signed = String::new();
+    for outcome in [results.dkim2, results.dkim].into_iter().flatten() {
+        let SigningOutcome::Written(fields) = outcome else {
+            panic!("{outcome:?}");
+        };
+        for field in fields {
+            let value = str::from_utf8(field.value()).unwrap();
+            signed += &format!("{}:{value}\r\n", field.name());
+        }
+    }
+    signed + message
+}
+
+/// The options of a check with these kinds, and with a limit for its DNS
+/// questions.
+pub(crate) fn options(kinds: &[Kind], questions: u32) -> CheckOptions {
+    let time = VerificationTime::from_unix_seconds(TIME).unwrap();
+    let mut options = CheckOptions::new(kinds.to_vec(), time);
+    options.limits.dns_question_count = questions;
+    options
+}
+
+/// Runs a check of a message from `alice@sender.test` to `bob@void.test` that
+/// `mail.sender.test` sends. SPF alone takes no `message`. DNS has these `records`.
+pub(crate) fn check(options: CheckOptions, message: &str, records: &str) -> CheckResults {
+    let records = PastedRecords::parse(records, &DocumentLimits::default()).unwrap();
+    let resolver = SnapshotResolver::new(records);
+    let mut envelope = Envelope::default();
+    envelope.client_ip = Some("192.0.2.1".parse().unwrap());
+    envelope.helo = Some(b"mail.sender.test".to_vec());
+    envelope.mail_from = Some(b"<alice@sender.test>".to_vec());
+    envelope.rcpt_to = vec![b"<bob@void.test>".to_vec()];
+    let mut check = Check::new(options).unwrap();
+    check.envelope(envelope).unwrap();
+    if !message.is_empty() {
+        check.whole_message(message.as_bytes()).unwrap();
+    }
+    loop {
+        let requests = check.take_requests();
+        if requests.is_empty() {
+            return check.take_results().unwrap();
+        }
+        for request in requests {
+            match request {
+                Request::Question(question) => {
+                    let answer = dns_answer(&resolver, &question);
+                    check.answer(question.id, answer).unwrap();
+                }
+                Request::Suffix(question) => {
+                    let (labels, list) = (1, None);
+                    let answer = SuffixAnswer::Suffix { labels, list };
+                    check.answer_suffix(question.id, answer).unwrap();
+                }
+                _ => panic!("{request:?}"),
+            }
+        }
+    }
+}
+
+/// The answer of DNS. A name gets none when its first label is `timeout`, or
+/// when it is `_dmarc.timeout.test`.
+fn dns_answer(resolver: &SnapshotResolver, question: &Question) -> Answer {
+    let name = question.name.as_slice();
+    if name.starts_with(b"timeout.") || name == b"_dmarc.timeout.test" {
+        return Answer::TemporaryFailure(None);
+    }
+    resolver.answer(question)
+}
