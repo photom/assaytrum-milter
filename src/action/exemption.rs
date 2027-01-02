@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn action_070_accepts_users_mail_that_fails_spf_and_dmarc() {
-        for spf in [Spf::Fail, Spf::Temperror] {
+        for spf in [Spf::Fail, Spf::Limit, Spf::Temperror] {
             let results = from_user(UsersMail::Yes, spf, Dkim2::Other, Dmarc::Other);
             check(&results, &strict(), "accept", &[]);
         }

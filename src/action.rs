@@ -1,14 +1,18 @@
 //! The action for a message, picked from the results of its checks (ACT-001).
 
+#[cfg(test)]
+mod checked;
 mod dmarc;
 mod exemption;
 mod reply;
+mod spf;
 
 pub use dmarc::{Dmarc, Policy, PublishedPolicy};
 pub use exemption::{HighestSignature, UsersMail};
 pub use reply::Reply;
+pub use spf::Spf;
 
-use crate::settings::{Action, Actions, Domain, TemperrorAction, Verifier};
+use crate::settings::{Action, Domain, TemperrorAction, Verifier};
 
 /// What the checks of a message say, as far as an action depends on it.
 #[derive(Debug, Clone)]
@@ -26,17 +30,6 @@ pub struct Results {
     pub from_domain: Option<Domain>,
     /// Whether the message is users' mail (OUT-002).
     pub users_mail: UsersMail,
-}
-
-/// The result of SPF.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Spf {
-    /// `fail`.
-    Fail,
-    /// `temperror`.
-    Temperror,
-    /// A result without an outcome, or the check is turned off.
-    Other,
 }
 
 /// The result of DKIM2.
@@ -66,6 +59,9 @@ pub enum Dkim2 {
 pub enum Outcome {
     /// SPF `fail` (ACT-001).
     SpfFail,
+    /// SPF `permerror`, because the check reached a limit of assaytrum
+    /// (ACT-015).
+    SpfLimit,
     /// SPF `temperror` (ACT-014).
     SpfTemperror,
     /// DKIM2 FAIL (ACT-001).
@@ -132,13 +128,12 @@ impl From<Action> for Asked {
     }
 }
 
-/// Picks the action for a message. It doesn't know ACT-015 yet, so nothing may
-/// call it before it does.
+/// Picks the action for a message.
 pub fn pick(results: &Results, settings: &Verifier) -> Picked {
     let actions = &settings.actions;
     let mut asked = Vec::new();
     if !exemption::is_exempt(results, settings) {
-        asked.extend(spf(results.spf, actions));
+        asked.extend(spf::asked(results.spf, actions));
         asked.extend(dmarc::asked(results, settings));
     }
     asked.extend(dkim2(results, settings));
@@ -165,15 +160,6 @@ pub fn pick(results: &Results, settings: &Verifier) -> Picked {
         outcomes.push(outcome);
     }
     Picked { decision, outcomes }
-}
-
-/// What the result of SPF asks for.
-fn spf(spf: Spf, actions: &Actions) -> Option<(Asked, Outcome)> {
-    match spf {
-        Spf::Fail => Some((actions.spf_fail.into(), Outcome::SpfFail)),
-        Spf::Temperror => Some((on_temperror(actions.spf_fail), Outcome::SpfTemperror)),
-        Spf::Other => None,
-    }
 }
 
 /// What the result of DKIM2 asks for.
@@ -345,15 +331,6 @@ mod tests {
     }
 
     #[test]
-    fn action_010_takes_the_action_for_spf_fail() {
-        let outcomes = [Outcome::SpfFail];
-        let actions = on_spf_fail(Action::Quarantine);
-        check(Spf::Fail, Dkim2::Other, &actions, "quarantine", &outcomes);
-        let actions = on_spf_fail(Action::Reject);
-        check(Spf::Fail, Dkim2::Other, &actions, "550 5.7.23", &outcomes);
-    }
-
-    #[test]
     fn action_012_has_an_action_for_each_dkim2_error() {
         let (fail, permerror) = ([Outcome::Dkim2Fail], [Outcome::Dkim2Permerror]);
         let cases = [
@@ -438,20 +415,6 @@ mod tests {
         check(Spf::Other, error.clone(), &actions, "451 4.7.5", &outcomes);
         actions.dkim2_temperror = TemperrorAction::Accept;
         check(Spf::Other, error, &actions, "accept", &outcomes);
-    }
-
-    #[test]
-    fn action_081_defers_on_spf_temperror_when_a_fail_has_an_action() {
-        let outcomes = [Outcome::SpfTemperror];
-        let cases = [
-            (Action::Accept, "accept"),
-            (Action::Quarantine, "451 4.7.24"),
-            (Action::Reject, "451 4.7.24"),
-        ];
-        for (action, decision) in cases {
-            let actions = on_spf_fail(action);
-            check(Spf::Temperror, Dkim2::Other, &actions, decision, &outcomes);
-        }
     }
 
     #[test]
