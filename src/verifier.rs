@@ -8,7 +8,7 @@ mod running_check;
 mod users_mail;
 
 pub use deletions::{Deletion, Deletions};
-pub use message::{CheckedMessage, Message};
+pub use message::{CheckedMessage, HeaderChanges, Message};
 pub use running_check::{CheckStopped, RunningCheck};
 pub use users_mail::users_mail;
 

@@ -43,14 +43,15 @@ pub(crate) fn sign(keys: &MemorySigner, options: SigningOptions, message: &str) 
     signed + message
 }
 
-/// The message with one more DKIM signature of `domain`. A second From field
-/// doesn't break it.
+/// The message with one more DKIM signature of `domain`, which also covers
+/// Authentication-Results fields. A second From field doesn't break it.
 pub(crate) fn sign_dkim(message: &str, domain: &str, selector: &str) -> String {
     let mut keys = MemorySigner::new();
     let statement = keys.add_ed25519_key(&KEY).unwrap();
     let selector = selector.as_bytes().to_vec();
     let mut dkim = DkimSigning::new(domain.to_owned(), selector, statement);
     dkim.oversign = Vec::new();
+    dkim.headers.push("Authentication-Results".to_owned());
     let time = VerificationTime::from_unix_seconds(TIME).unwrap();
     let mut options = SigningOptions::new(time);
     options.dkim = vec![dkim];
@@ -58,7 +59,8 @@ pub(crate) fn sign_dkim(message: &str, domain: &str, selector: &str) -> String {
 }
 
 /// The message with one more DKIM2 signature, which is from `alice` at `domain`.
-/// It goes to the address `next`, or has `nd=` when `next` is a domain.
+/// It goes to the addresses in `next`, which have spaces between them, or has
+/// `nd=` when `next` is a domain.
 pub(crate) fn sign_dkim2(
     message: &str,
     domain: &str,
@@ -71,7 +73,9 @@ pub(crate) fn sign_dkim2(
     let mut dkim2 = Dkim2Signing::new(domain.to_owned(), vec![vec![signer]]);
     if next.contains('@') {
         dkim2.mail_from = Some(format!("<alice@{domain}>").into_bytes());
-        dkim2.rcpt_to = vec![format!("<{next}>").into_bytes()];
+        for address in next.split(' ') {
+            dkim2.rcpt_to.push(format!("<{address}>").into_bytes());
+        }
     } else {
         dkim2.next_domain = Some(next.to_owned());
     }
