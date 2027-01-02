@@ -41,6 +41,8 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0035](0035-each-signer-milter-has-a-rest-api-for-its-signing-keys-and-a-web-server-in-front-of-it-handles-tls.md) | Each signer milter has a REST API for its signing keys, and a web server in front of it handles TLS | Accepted |
 | [0036](0036-the-key-api-selects-only-keys-that-are-in-dns-and-takes-a-new-key-under-an-old-selector-after-14-days.md) | The key API selects only keys that are in DNS, and takes a new key under an old selector after 14 days | Accepted |
 | [0037](0037-several-dkim2-keys-of-a-domain-sign-as-alternatives-and-one-valid-signature-is-enough.md) | Several DKIM2 keys of a domain sign as alternatives, and one valid signature is enough | Accepted |
+| [0038](0038-the-verifier-milter-checks-spf-for-the-helo-name-too-and-only-the-result-for-mail-from-changes-the-action.md) | The verifier milter checks SPF for the HELO name too, and only the result for MAIL FROM changes the action | Accepted |
+| [0039](0039-the-milter-warns-about-dns-after-one-minute-without-a-successful-lookup.md) | The milter warns about DNS after one minute without a successful lookup | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.

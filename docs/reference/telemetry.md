@@ -25,10 +25,11 @@ What the milter writes to its log, and which metrics it sends. [Configuration fi
 
 3. The result of a message is always `info`, also when the milter refuses the message or sends it on without a signature. Otherwise, outside senders could fill the log with warnings.
 4. Failures of DNS and the store have these entries:
-   - A failed DNS lookup has no entry of its own. It often means that the DNS of one sender's domain is broken, and outside senders could fill the log with such failures. It shows in the entry of the message and in the metrics. When the milter has asked questions for one minute and no lookup has succeeded, it writes one `warn` entry. The minute begins with the first lookup that fails after a successful one. One `info` entry says that DNS works again.
+   - A failed DNS lookup has no entry of its own. It often means that the DNS of one sender's domain is broken, and outside senders could fill the log with such failures. It shows in the entry of the message and in the metrics. When the milter has asked questions for one minute and no lookup has succeeded, it writes one `warn` entry with the number of failed lookups and the name of the last one. The minute begins with the first lookup that fails after a successful one. One `info` entry says that DNS works again ([ADR 0039](../adr/0039-the-milter-warns-about-dns-after-one-minute-without-a-successful-lookup.md)).
+   - This warning never has a name that holds the client IP address or a part of the sender's address (PRT-004). A macro in an SPF record can make such a name, a PTR lookup always has one, and a HELO name can be an IP address. The milter skips these names and gives the last one before them.
    - When the store keeps failing, only the first failure is a `warn` entry. The metrics count the others, and one `info` entry says that the store works again.
 5. PRT-004 and PRT-006 hold at every level, and for the text of errors. PRT-004 has one exception, the trace that `log.trace` turns on. PRT-006 holds for the trace too. The program doesn't write the entries of outside crates, except those of miltertrum and assaytrum.
-6. Values from a message, the MTA, DNS or a request are escaped and have a maximum length, so one entry is always one line. Only printable ASCII characters other than quotation marks and backslashes stay as they are. A value has at most 255 characters before the escaping, and the milter cuts off the rest.
+6. Values from a message, the MTA, DNS or a request are escaped and have a maximum length, so one entry is always one line. Only printable ASCII characters other than quotation marks and backslashes stay as they are. A value has at most 255 characters before the escaping, and the milter cuts off the rest. In a field with several values, this length counts for each of them.
 7. The attributes of a metric take their values from the fixed sets on this page, or from the configuration where the number is small, such as the MTA-ID of a listener. Domains, queue IDs and selectors appear only in the log.
 8. The names of the milter's own metrics and attributes begin with `assaytrum_milter.`, because miltertrum uses `milter.`. The milter doesn't use the metric `dns.lookup.duration` of OpenTelemetry, which [requires the name of the question](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/dns/dns-metrics.md) as an attribute.
 9. Each event is logged once. miltertrum already logs some events, such as a failed reload, and the milter adds no entry of its own for them.
@@ -40,7 +41,7 @@ The event is the text of the entry. A field that doesn't apply to an entry is le
 
 | Event | Level | Fields | Requirement |
 |---|---|---|---|
-| Message finished, in the verifier milter | `info` | `role`, `mta_id`, `queue_id`, `action`, `outcome`, `duration_ms`, `spf`, `spf_reason`, `dkim`, `dkim_reason`, `dkim2`, `dkim2_reason`, `dmarc`, `dmarc_reason`, `dmarc_policy`, `dmarc_test_mode`, `users_mail` | LOG-001, ACT-006 |
+| Message finished, in the verifier milter | `info` | `role`, `mta_id`, `queue_id`, `action`, `outcome`, `duration_ms`, `spf`, `spf_reason`, `spf_domain`, `spf_helo`, `spf_helo_reason`, `spf_helo_domain`, `dkim`, `dkim_reason`, `dkim_domain`, `dkim2`, `dkim2_reason`, `dmarc`, `dmarc_reason`, `from_domain`, `dmarc_policy`, `dmarc_test_mode`, `users_mail` | LOG-001, ACT-006, VFY-007 |
 | Message finished, in the signer milter | `info` | `role`, `mta_id`, `queue_id`, `action`, `outcome`, `duration_ms`, `mail_type`, `dkim_domain`, `dkim_missing`, `dkim2_domain`, `dkim2_missing`, `new_mail_from` | LOG-001, SIG-007, SIG-008, SIG-028 |
 | Keys changed | `info` | `request`, `signing_domain`, `selector`, `fingerprint`, `result` | LOG-004 |
 | Key request refused | `warn`. It is `error` when `result` is `not_saved` | `request`, `signing_domain`, `selector`, `fingerprint`, `result` | LOG-004 |
@@ -70,16 +71,22 @@ Each field of a result is left out when the operator has turned the check off, a
 
 | Field | Value |
 |---|---|
-| `spf` | The result of SPF: `none`, `neutral`, `pass`, `fail`, `softfail`, `temperror` or `permerror` |
+| `spf`, `spf_helo` | The results of SPF for MAIL FROM and for the HELO name: `none`, `neutral`, `pass`, `fail`, `softfail`, `temperror` or `permerror` |
 | `dkim` | The result of each DKIM signature, in the order of the fields: `success`, `permfail` or `tempfail`. It is `none` for a message without a signature |
 | `dkim2` | The result of DKIM2: `none`, `pass`, `localpass`, `fail`, `permerror` or `temperror` |
 | `dmarc` | The result of DMARC: `pass`, `fail`, `none`, `temperror`, `permerror`, `threat` or `not_applied` |
-| `spf_reason`, `dkim_reason`, `dkim2_reason`, `dmarc_reason` | The reason of the result. `dkim_reason` has one for each signature |
+| `spf_reason`, `spf_helo_reason`, `dkim_reason`, `dkim2_reason`, `dmarc_reason` | The reason of the result. `dkim_reason` has one for each signature |
+| `spf_domain` | The domain of MAIL FROM. It is the HELO name when MAIL FROM is empty |
+| `spf_helo_domain` | The HELO name |
+| `dkim_domain` | The signing domain of each DKIM signature, in the order of the fields. A signature without a domain name in `d=` has an empty value |
+| `from_domain` | The From domain. It is left out when the From fields give no single domain |
 | `dmarc_policy` | The published value of the policy tag that applied (ACT-008) |
 | `dmarc_test_mode` | `true` when the published policy is in test mode, and otherwise `false` |
 | `users_mail` | `true` for users' mail (OUT-002), and otherwise `false` |
 
 A reason is the name that assaytrum gives it in [`SpfReason`](https://docs.rs/assaytrum/latest/assaytrum/enum.SpfReason.html), [`DkimReason`](https://docs.rs/assaytrum/latest/assaytrum/enum.DkimReason.html), [`Dkim2Reason`](https://docs.rs/assaytrum/latest/assaytrum/enum.Dkim2Reason.html) or [`DmarcReason`](https://docs.rs/assaytrum/latest/assaytrum/enum.DmarcReason.html), in small letters with underscores, such as `no_record`. When the reason holds a check, a limit or a case, its name follows after a dot, such as `key.revoked` or `limit.dns_question_count`. Several cases have a `+` between them. All other data of a reason is left out, because it can come from the message or from DNS.
+
+The fields with domains hold only domain names, in small letters and with A-labels. A field is left out when its value has another form. When assaytrum can't read the domain of MAIL FROM, for example, its result holds the whole value with the local part. A HELO name can also be an IP address, with or without brackets, and is then usually the client IP address (PRT-004).
 
 ### Signer milter
 
@@ -109,7 +116,7 @@ A reason is the name that assaytrum gives it in [`SpfReason`](https://docs.rs/as
 
 | Value | What happened | Role | Requirement |
 |---|---|---|---|
-| `spf_fail` | SPF `fail` | Verifier milter | ACT-001 |
+| `spf_fail` | SPF `fail`. This and the next two stand for the result for MAIL FROM (VFY-007) | Verifier milter | ACT-001 |
 | `spf_limit` | SPF `permerror`, because the check reached a limit of assaytrum | Verifier milter | ACT-015 |
 | `spf_temperror` | SPF `temperror` | Verifier milter | ACT-014 |
 | `dkim2_fail`, `dkim2_permerror` | DKIM2 FAIL or PERMERROR | Verifier milter | ACT-001 |
@@ -159,7 +166,7 @@ The two histograms have the bucket boundaries of [miltertrum](https://github.com
 |---|---|
 | `assaytrum_milter.role` | As `role` in the log |
 | `assaytrum_milter.action` | As `action` in the log |
-| `assaytrum_milter.check` | `spf`, `dkim`, `dkim2` or `dmarc` |
+| `assaytrum_milter.check` | `spf` for MAIL FROM, `spf_helo` for the HELO name, `dkim`, `dkim2` or `dmarc` |
 | `assaytrum_milter.result` | As the field of the check in the log |
 | `assaytrum_milter.signature` | `dkim` or `dkim2` |
 | `assaytrum_milter.store.operation` | `write` or `read` |
