@@ -203,8 +203,7 @@ fn on_temperror(action: Action) -> Asked {
 #[cfg(test)]
 mod tests {
     use super::{
-        Decision, Dkim2, Dmarc, Network, Outcome, Policy, PublishedPolicy, Results, Spf, UsersMail,
-        pick,
+        Dkim2, Dmarc, Network, Outcome, Policy, PublishedPolicy, Results, Spf, UsersMail, pick,
     };
     use crate::checked;
     use crate::settings::{
@@ -284,14 +283,7 @@ mod tests {
         outcomes: &[Outcome],
     ) {
         let picked = pick(results, settings);
-        let short = match &picked.decision {
-            Decision::Reject(reply) | Decision::Defer(reply) => {
-                format!("{} {}", reply.code(), reply.enhanced_code())
-            }
-            Decision::Quarantine => "quarantine".to_owned(),
-            Decision::Accept => "accept".to_owned(),
-        };
-        assert_eq!(short, decision);
+        assert_eq!(checked::short(&picked.decision), decision);
         assert_eq!(picked.outcomes, outcomes);
     }
 

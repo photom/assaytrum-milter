@@ -10,6 +10,8 @@ pub use domain::{Domain, Domains, lowercase};
 pub use field::{FieldName, FieldNames, InvalidFieldName};
 pub use network::{InvalidNetwork, Network, Networks};
 
+use assaytrum::Limits;
+
 /// What the operator wants to happen to a message after an outcome (ACT-002).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Action {
@@ -33,6 +35,19 @@ pub enum TemperrorAction {
     Defer,
     /// Let the message go on.
     Accept,
+}
+
+/// The settings that the verifier milter applies to a message.
+#[derive(Debug, Clone)]
+pub struct Verifier {
+    /// The checks that are on.
+    pub checks: Checks,
+    /// The limits of assaytrum for the checks of one message.
+    pub limits: Limits,
+    /// The networks whose mail isn't checked (VFY-002).
+    pub internal_networks: Networks,
+    /// What decides on the action.
+    pub action: ActionSettings,
 }
 
 /// What the verifier milter needs to pick the action for a message.

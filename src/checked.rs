@@ -1,5 +1,6 @@
 //! Checks and signatures of assaytrum for the tests, with prepared DNS records.
 
+use crate::action::Decision;
 use assaytrum::{
     Answer, Check, CheckOptions, CheckResults, Dkim2Signer, Dkim2Signing, DocumentLimits, Envelope,
     Kind, MemorySigner, PastedRecords, Question, Request, Revision, Signing, SigningOptions,
@@ -121,12 +122,24 @@ pub(crate) fn check(options: CheckOptions, message: &str, records: &str) -> Chec
 
 /// The answer of DNS. A name gets none when its first label is `timeout`, or
 /// when it is `_dmarc.timeout.test`.
-fn dns_answer(resolver: &SnapshotResolver, question: &Question) -> Answer {
+pub(crate) fn dns_answer(resolver: &SnapshotResolver, question: &Question) -> Answer {
     let name = question.name.as_slice();
     if name.starts_with(b"timeout.") || name == b"_dmarc.timeout.test" {
         return Answer::TemporaryFailure(None);
     }
     resolver.answer(question)
+}
+
+/// What the verifier milter does, with a reply as its code and its enhanced
+/// status code.
+pub(crate) fn short(decision: &Decision) -> String {
+    match decision {
+        Decision::Reject(reply) | Decision::Defer(reply) => {
+            format!("{} {}", reply.code(), reply.enhanced_code())
+        }
+        Decision::Quarantine => "quarantine".to_owned(),
+        Decision::Accept => "accept".to_owned(),
+    }
 }
 
 /// The header fields of a message as an MTA gives them to a milter, and its
