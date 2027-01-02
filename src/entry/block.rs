@@ -153,6 +153,9 @@ pub enum InvalidEntry {
 impl Display for InvalidEntry {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            InvalidEntry::Block(WrongPart::Version) => {
+                formatter.write_str("this release doesn't know the version of the block")
+            }
             InvalidEntry::Block(part) => write!(formatter, "the block has a wrong {part}"),
             InvalidEntry::Id => formatter.write_str("`id` is another Assaytrum ID"),
             InvalidEntry::Size => {
@@ -395,6 +398,10 @@ mod tests {
 
     #[test]
     fn entry_082_refuses_an_unknown_version() {
+        assert_eq!(
+            InvalidEntry::Block(WrongPart::Version).to_string(),
+            "this release doesn't know the version of the block"
+        );
         for version in ["2", "0", "01", ""] {
             let text = changed("entry 1", &format!("entry {version}"));
             let error = InvalidEntry::Block(WrongPart::Version);
