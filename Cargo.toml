@@ -12,6 +12,13 @@ publish = false
 # The checks and the signatures (ENV-006). DKIM2 is a draft, so assaytrum has
 # it behind a feature.
 assaytrum = { version = "0.1.4", features = ["unstable-dkim2"] }
+# The runtime of the program. The lookups of a check are tasks of it (ADR 0002).
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+# What the tests need in addition: a runtime for each test, and a resolver that
+# holds its answers back.
+tokio = { version = "1", features = ["macros", "sync"] }
 
 [lints.rust]
 unsafe_code = "forbid"
