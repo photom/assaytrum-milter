@@ -61,6 +61,7 @@ impl Reply {
 fn code_and_check(outcome: Outcome) -> (&'static str, &'static str) {
     match outcome {
         Outcome::SpfFail => ("5.7.23", "SPF"),
+        Outcome::SpfLimit => ("5.7.24", "SPF"),
         Outcome::SpfTemperror => ("4.7.24", "SPF"),
         Outcome::Dkim2Fail | Outcome::Dkim2Permerror => ("5.7.20", "DKIM2"),
         Outcome::Dkim2Untrusted => ("5.7.1", "DKIM2"),
@@ -78,8 +79,9 @@ mod tests {
 
     #[test]
     fn action_110_names_the_checks_and_nothing_else() {
-        let rejected: [(&[Outcome], &str); 10] = [
+        let rejected: [(&[Outcome], &str); 11] = [
             (&[Outcome::SpfFail], "SPF"),
+            (&[Outcome::SpfLimit], "SPF"),
             (&[Outcome::Dkim2Fail], "DKIM2"),
             (&[Outcome::Dkim2Permerror], "DKIM2"),
             (&[Outcome::Dkim2Untrusted], "DKIM2"),
