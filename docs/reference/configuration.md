@@ -174,7 +174,7 @@ The table `[field_names]` gives the names of the milter's own header fields. Bot
 | `spf`, `dkim`, `dkim2`, `dmarc` | Switch | `true` | Runs this check. `spf` stands for the checks of MAIL FROM and of the HELO name | VFY-001, VFY-007 |
 | `dmarc_rfc` | `9989` or `7489` | `9989` | The RFC that DMARC follows | VFY-004 |
 | `public_suffix_list_file` | Path | `/var/lib/assaytrum-milter/public_suffix_list.dat` | Where the milter saves the Public Suffix List, when DMARC follows RFC 7489 | VFY-006 |
-| `internal_networks` | List of networks | None | Mail from these addresses isn't checked, and the milter trusts its Authentication-Results and X-Assaytrum-Sign fields | VFY-002, VFY-009, SIG-030 |
+| `internal_networks` | List of networks | None | Mail from these addresses isn't checked, and the milter trusts its Authentication-Results, X-Assaytrum-ID and X-Assaytrum-Sign fields | VFY-002, VFY-009, ORG-006, SIG-030 |
 | `trusted_signing_domains` | List of domains | None | Signing domains of others whose null body recipes the operator trusts | ACT-005, LIM-018 |
 | `accept_without_store_entry` | Switch | `false` | Accepts a message whose store entry can't be written | STO-007 |
 

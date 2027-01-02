@@ -2,7 +2,7 @@
 
 Scenarios for the module `verifier`, which runs the checks on a message and decides on its store entry and its header fields. [Test scenarios](README.md) explains the columns and the levels.
 
-These scenarios cover VFY-008 to VFY-010 and ACT-016. Those for the other requirements of the module come before its first code.
+The scenarios of [action](action.md) cover how the results lead to an action. Those for a resolver and a store that try again, for the rules of the Public Suffix List and for `message_time` come with the modules that do this work.
 
 ## Contents
 
@@ -10,8 +10,24 @@ These scenarios cover VFY-008 to VFY-010 and ACT-016. Those for the other requir
 - [Forged Authentication-Results fields](#forged-authentication-results-fields)
 - [A first line that begins with a space or a tab](#a-first-line-that-begins-with-a-space-or-a-tab)
 - [Keys in test mode](#keys-in-test-mode)
+- [Which checks run](#which-checks-run)
+- [The highest DKIM2 signature](#the-highest-dkim2-signature)
+- [Users' mail](#users-mail)
+- [Other mail from a cloud ESP](#other-mail-from-a-cloud-esp)
+- [Store entries](#store-entries)
+- [The milter's own fields](#the-milters-own-fields)
+- [Errors and the log](#errors-and-the-log)
+- [Every message](#every-message)
 
-In these scenarios, the operator's authserv-id is `mx.void.test`.
+Unless a scenario has other values:
+
+- The operator's authserv-id is `mx.void.test`, its MTA-ID is `mx1`, and its signing domain is `void.test`. It trusts the null body recipes of `trusted.test`.
+- All checks are on, and there is a store. The operator accepts on every outcome. It defers a message with DKIM2 TEMPERROR, which is the default.
+- The operator has users at two cloud ESPs. At the first one, `users_mail.dkim_domains` is `void.esp.test` and `users_mail.from_domains` is `void.test`. At the second one, they are `void.cloud.test` and `brand.test`.
+- The first ESP also has an arrangement: `forwards.signing_domains` is `esp.test`, and `forwards.nd` is `void.test`.
+- The message comes from outside, from no network that the operator has listed. It has no DKIM2 fields, and passes each other check that the scenario doesn't name.
+
+"Rejected with 5.7.23" stands for a 550 reply with this enhanced status code, and "deferred with 4.7.5" for a 451 reply.
 
 ## Several recipients
 
@@ -51,3 +67,87 @@ In these scenarios, the operator's authserv-id is `mx.void.test`.
 |---|---|---|---|---|---|
 | VERIFIER-030 | unit | A message from `alice@sender.test` with SPF `fail`, and a valid DKIM signature of `sender.test` whose key record has `t=y`. The DMARC record has `p=reject`, and the operator has set the action for this policy to reject | it is checked | it is accepted. The Authentication-Results field has `dkim=pass (key in test mode)`, and `dmarc=pass` with the comment `(pass rests on testing keys)` | [VFY-010](../reference/requirements.md#checking-mail), [RFC 9989 §4.4.1](https://www.rfc-editor.org/rfc/rfc9989#section-4.4.1) |
 | VERIFIER-031 | unit | A message from a listed network of a cloud ESP, with a From domain and a DKIM signing domain that the operator has listed. The signature is valid, and its key record has `t=y`. The operator has the other mail of this ESP refused | it is checked | it counts as users' mail and is accepted | [VFY-010](../reference/requirements.md#checking-mail), [OUT-002, OUT-006](../reference/requirements.md#users-mail-from-a-cloud-esp) |
+
+## Which checks run
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| VERIFIER-040 | unit | A message that passes SPF for both identities, DKIM, DKIM2 and DMARC | it is checked | it is accepted with two new fields, which are above all others: one Authentication-Results field and one X-Assaytrum-ID field. The first one begins with `mx.void.test` and has the results of SPF for the HELO name and for MAIL FROM, and those of DKIM, DKIM2 and DMARC | [VFY-001, VFY-003, VFY-007](../reference/requirements.md#checking-mail), [ORG-005](../reference/requirements.md#original-messages) |
+| VERIFIER-041 | unit | The same message. The operator has turned off DMARC, then SPF and DMARC, then DKIM and DMARC, and then DKIM2 and the store | it is checked each time | the Authentication-Results field has no result of a check that is off, and the milter asks no DNS question for it | [VFY-001](../reference/requirements.md#checking-mail) |
+| VERIFIER-042 | unit | A message from an internal network that would fail each check, with an X-Assaytrum-ID and an X-Assaytrum-Sign field. The operator rejects on every outcome | it arrives | it is accepted without a change. The milter asks no DNS question and writes no store entry | [VFY-002](../reference/requirements.md#checking-mail), [ORG-006](../reference/requirements.md#original-messages), [SIG-030](../reference/requirements.md#signing) |
+| VERIFIER-043 | unit | A message with DMARC `fail`, and the DMARC record `v=DMARC1; p=reject; pct=0`. The operator rejects under `reject` and quarantines under `quarantine`. `dmarc_rfc` is `9989`, and then `7489` | it is checked each time | rejected with 5.7.1, and then quarantined, because `pct=0` is the test mode only in RFC 7489 | [VFY-004](../reference/requirements.md#checking-mail), [ACT-008](../reference/requirements.md#acting-on-the-results), [RFC 7489 §6.6.4](https://www.rfc-editor.org/rfc/rfc7489#section-6.6.4) |
+| VERIFIER-044 | unit | `dmarc_rfc` is `7489`. A message has the From domain `a.co.test`, a DMARC record there, and a valid DKIM signature of `b.co.test`. SPF fails. The Public Suffix List has the rules `test` and `co.test`, and then only `test` | it is checked with each list | DMARC gives `fail`, and then `pass` | [VFY-004, VFY-006](../reference/requirements.md#checking-mail), [RFC 7489 §3.2](https://www.rfc-editor.org/rfc/rfc7489#section-3.2) |
+| VERIFIER-045 | unit | A resolver that notes each question and gives no answer yet | the parts of a message with a DKIM and a DKIM2 signature arrive in turn | the questions of SPF are out before the first header field. Those about the keys of DKIM and DKIM2 and about the DMARC record are out before the first part of the body | [VFY-005](../reference/requirements.md#checking-mail) |
+| VERIFIER-046 | unit | An SPF record with `include:inner.test`. The answer with this record arrives between two parts of the body | the second part arrives | the question about `inner.test` is out before the third part | [VFY-005](../reference/requirements.md#checking-mail) |
+| VERIFIER-047 | unit | An empty MAIL FROM, and a HELO name whose SPF record gives `fail`. The operator rejects on SPF `fail` | the message is checked | it is rejected with 5.7.23 and the outcome `spf_fail` | [VFY-007](../reference/requirements.md#checking-mail), [ACT-001](../reference/requirements.md#acting-on-the-results), [RFC 7208 §2.4](https://www.rfc-editor.org/rfc/rfc7208#section-2.4) |
+
+## The highest DKIM2 signature
+
+SPF gives `fail`. The operator rejects on it, and on DKIM2 FAIL.
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| VERIFIER-050 | unit | `void.test` signs a message first. `other.test` changes its Subject field, records the change in a recipe, signs the message after that and sends it. DKIM2 gives PASS, and `Dkim2Result::header_d` is `void.test` | it is checked | it is rejected with 5.7.23 and the outcome `spf_fail`: the highest signature is from `other.test` | [ACT-012](../reference/requirements.md#acting-on-the-results), [THM-007](../reference/threat-model.md#forged-messages-and-results), [ADR 0017](../adr/0017-only-the-highest-dkim2-signature-can-turn-off-the-actions-for-spf-and-dmarc.md) |
+| VERIFIER-051 | unit | `other.test` signs a message first, and `void.test` signs it after that. DKIM2 gives PASS, and `Dkim2Result::header_d` is `other.test` | it is checked | it is accepted without an outcome | [ACT-012](../reference/requirements.md#acting-on-the-results) |
+| VERIFIER-052 | unit | The messages of VERIFIER-050 and VERIFIER-051, while DNS gives no answer for the key of the first signature. DKIM2 gives TEMPERROR | each is checked | the first one is rejected with 5.7.23. The second one is deferred with 4.7.5, and its only outcome is `dkim2_temperror` | [ACT-018](../reference/requirements.md#acting-on-the-results) |
+| VERIFIER-053 | unit | A message whose highest signature has `d=esp.test` and `nd=void.test`, above one of `sender.test`. Only the next signature is missing. In a second message, `other.test` has signed above these two | each is checked | the first one is accepted without an outcome. The second one is rejected, because its highest signature isn't under the arrangement | [ACT-011](../reference/requirements.md#acting-on-the-results) |
+
+## Users' mail
+
+SPF gives `fail`, and DMARC gives `fail` under `p=reject`. The operator rejects on both.
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| VERIFIER-060 | unit | Messages from `alice@void.test` and `alice@news.void.test`, each with a valid DKIM signature of `void.esp.test` | each is checked | each counts as users' mail and is accepted | [OUT-002, OUT-005](../reference/requirements.md#users-mail-from-a-cloud-esp) |
+| VERIFIER-061 | unit | Messages with a valid DKIM signature of `void.esp.test` and the From domains `sender.test` and `notvoid.test`. Then messages from `alice@void.test` with a valid signature of `other.esp.test`, with one of `mail.void.esp.test`, and with one of `void.esp.test` that doesn't verify | each is checked | none counts as users' mail, and each is rejected with 5.7.26 | [OUT-002](../reference/requirements.md#users-mail-from-a-cloud-esp) |
+| VERIFIER-062 | unit | A message from `alice@brand.test` with a valid DKIM signature of `void.esp.test` | it is checked | it doesn't count as users' mail: only users at the second ESP may use this From domain | [OUT-001, OUT-002](../reference/requirements.md#users-mail-from-a-cloud-esp) |
+| VERIFIER-063 | unit | A message from `alice@void.test` with two DKIM signatures of `void.esp.test`. One is valid. DNS has no key for the other one, and then gives no answer for it | it is checked each time | it counts as users' mail both times | [OUT-002, OUT-003](../reference/requirements.md#users-mail-from-a-cloud-esp) |
+| VERIFIER-064 | unit | A message from `alice@void.test` with a DKIM signature of `void.esp.test`, for whose key DNS gives no answer | it is checked | it is deferred with 4.7.5, and the only outcome is `users_mail_unknown`. It gets no store entry | [OUT-003](../reference/requirements.md#users-mail-from-a-cloud-esp), [ACT-018](../reference/requirements.md#acting-on-the-results) |
+| VERIFIER-065 | unit | A message with the From fields `alice@void.test` and `bob@sender.test`, and a valid DKIM signature of `void.esp.test` | it is checked | it doesn't count as users' mail, and is rejected with the outcomes `spf_fail` and `dmarc_threat` | [OUT-002](../reference/requirements.md#users-mail-from-a-cloud-esp), [ACT-010](../reference/requirements.md#acting-on-the-results) |
+| VERIFIER-066 | unit | The first message of VERIFIER-060, with an X-Assaytrum-Sign field. The operator has turned off DMARC | it is checked | it counts as users' mail. It is accepted and keeps the field | [OUT-002](../reference/requirements.md#users-mail-from-a-cloud-esp), [SIG-030](../reference/requirements.md#signing) |
+
+## Other mail from a cloud ESP
+
+The first ESP has `192.0.2.0/24` in `networks`, and `refuse_other_mail` is on.
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| VERIFIER-070 | unit | A message from `bob@sender.test` that passes each check and has DKIM2 PASS. It comes from `192.0.2.1`, and then from `198.51.100.1` | it is checked each time | refused with 5.7.1 and the outcome `esp_refused`, without a new field or a store entry. Then accepted | [OUT-006](../reference/requirements.md#users-mail-from-a-cloud-esp), [ACT-017](../reference/requirements.md#acting-on-the-results) |
+| VERIFIER-071 | unit | The first message of VERIFIER-060 and the first one of VERIFIER-053, both from `192.0.2.1` | each is checked | each is accepted. The second one gets a store entry | [OUT-006](../reference/requirements.md#users-mail-from-a-cloud-esp), [ACT-011](../reference/requirements.md#acting-on-the-results), [ORG-001](../reference/requirements.md#original-messages) |
+| VERIFIER-072 | unit | The operator also lists `192.0.2.7` in `internal_networks`. The message of VERIFIER-070 comes from there | it arrives | it is accepted without a check | [VFY-002](../reference/requirements.md#checking-mail) |
+
+## Store entries
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| VERIFIER-080 | unit | The message of VERIFIER-040 with an Authentication-Results field of `mx.void.test`, whose body arrives in three parts. The MTA gives the queue ID `4dVq2x1Tz9` | it is checked | the store has one store entry with the reason `pass`. It holds the header fields and the body as they arrived, with the Authentication-Results field that the milter deletes. Its name begins with `mx1.4dVq2x1Tz9.` and is the value of the new X-Assaytrum-ID field | [ORG-001, ORG-002, ORG-003, ORG-005](../reference/requirements.md#original-messages) |
+| VERIFIER-081 | unit | A LOCALPASS with a null body recipe from `void.test`, a message under the arrangement, and one under it with a null body recipe from `void.test` | each is checked | each is accepted and gets a store entry. The reasons are `null_body_recipe`, `arrangement`, and `arrangement, null_body_recipe` | [ORG-001](../reference/requirements.md#original-messages), [Store entry: The block](../reference/store-entry.md#the-block) |
+| VERIFIER-082 | unit | Messages without DKIM2 fields, with FAIL, with PERMERROR, with TEMPERROR while `dkim2_temperror` is `"accept"`, with a LOCALPASS whose null body recipe is from `trusted.test`, and with one whose null body recipes are from `void.test` and `trusted.test` | each is checked | each is accepted without a store entry and without an X-Assaytrum-ID field | [ORG-001](../reference/requirements.md#original-messages), [ACT-004, ACT-005](../reference/requirements.md#acting-on-the-results) |
+| VERIFIER-083 | unit | A message with DKIM2 PASS, and one without DKIM2 fields. Each one arrives with two X-Assaytrum-ID fields | each is checked | these fields are deleted from both messages, and the store entry of the first one has none of them | [ORG-006](../reference/requirements.md#original-messages) |
+| VERIFIER-084 | unit | Messages with DKIM2 PASS and SPF `fail`, and with DKIM2 PASS and SPF `temperror`. The operator rejects on SPF `fail` | each is checked | rejected, and then deferred, without a store entry | [ORG-001](../reference/requirements.md#original-messages) |
+| VERIFIER-085 | unit | The first message of VERIFIER-084, and an operator that quarantines on SPF `fail` | it is checked | it is quarantined. It gets an Authentication-Results field, an X-Assaytrum-ID field and a store entry | [ORG-001](../reference/requirements.md#original-messages) |
+| VERIFIER-086 | unit | A store that can't be written. A message with DKIM2 PASS, and one without DKIM2 fields. `accept_without_store_entry` is off, and then on | each is checked each time | the first message is deferred with 451 4.3.0, and then accepted without an X-Assaytrum-ID field. Its outcome is `store_failed` both times. The second message is accepted without an outcome | [STO-007](../reference/requirements.md#stores) |
+| VERIFIER-087 | unit | Two messages with DKIM2 PASS. One has as many bytes as `store_entry_size`, and the other one has one more | each is checked | each is accepted. The first store entry holds the whole message, and the second one only the header fields | [ORG-002](../reference/requirements.md#original-messages), [LIM-001](../reference/requirements.md#limits) |
+| VERIFIER-088 | unit | A message with DKIM2 PASS and without a body | it is checked | its store entry is complete, and ends with the empty line after the header fields | [ORG-002](../reference/requirements.md#original-messages), [Store entry: The message](../reference/store-entry.md#the-message) |
+| VERIFIER-089 | unit | The operator has no store. The first message of VERIFIER-083 | it is checked | it is accepted without an X-Assaytrum-ID field | [STO-001](../reference/requirements.md#stores), [ORG-006](../reference/requirements.md#original-messages) |
+
+## The milter's own fields
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| VERIFIER-090 | unit | A message from outside with two X-Assaytrum-Sign fields | it is checked and accepted | both are deleted | [SIG-030](../reference/requirements.md#signing) |
+| VERIFIER-091 | unit | The names `X-Void-ID` and `X-Void-Sign` in `[field_names]`. A message with DKIM2 PASS that has a field with each of these names and with each default name | it is checked and accepted | the two fields with the names of the operator are deleted, and the other two stay. The Assaytrum ID is in a new `X-Void-ID` field | [CFG-007](../reference/requirements.md#configuration) |
+
+## Errors and the log
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| VERIFIER-100 | unit | Messages with DKIM2 PASS for which the MTA gives no queue ID, and for which the operating system gives no random bytes. Then a message for which the MTA gives no client IP address, while SPF is on | each is checked | each is deferred with 451 4.3.0 and the outcome `internal_error`, and the store has no store entry for it | [FAI-001](../reference/requirements.md#failures-and-time) |
+| VERIFIER-101 | unit | Two messages in one SMTP session. The MTA ends the first one in the middle of its body | the second one is checked | it has its own results, and the store holds nothing of the first one | [FAI-003](../reference/requirements.md#failures-and-time) |
+| VERIFIER-102 | unit | DMARC `fail` under a DMARC record with `p=reject; t=y` | the message is checked | it is accepted. What the verifier milter gives to the log has the result of each check with its reason, the outcome `dmarc_fail`, the policy `reject`, the test mode, and the action `accept` | [ACT-006](../reference/requirements.md#acting-on-the-results), [LOG-001](../reference/requirements.md#logs-and-metrics) |
+
+## Every message
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| VERIFIER-110 | property | Any header fields, body, envelope and DNS answers, for a message from outside | it is checked | the verifier milter gives a decision. When it accepts or quarantines the message, exactly one Authentication-Results field has the operator's authserv-id afterwards, and it is above all fields that came with the message | [FAI-001](../reference/requirements.md#failures-and-time), [VFY-003, VFY-009](../reference/requirements.md#checking-mail) |

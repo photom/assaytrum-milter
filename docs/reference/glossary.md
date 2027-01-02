@@ -29,7 +29,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Last MTA | The operator's MTA that hands a message to the next hop. Nothing changes the message after it | [ROL-003](requirements.md#roles) |
 | Next hop | The mail server that receives a message from the last MTA. It is outside the operator's systems, or it holds the operator's own mailboxes | [Constraints](constraints.md#added-header-fields-and-the-next-hop) |
 | End-of-message stage | The time after the MTA has passed the whole message, while it waits for the milter to answer. The milter adds header fields and gives its reply in this stage | [FAI-002](requirements.md#failures-and-time) |
-| Internal network | A network that the operator lists in `internal_networks`. The verifier milter doesn't check mail from it, and trusts its Authentication-Results and X-Assaytrum-Sign fields. Its hosts are the "trusted MTAs" of RFC 8601 §5 | [VFY-002, VFY-009](requirements.md#checking-mail) |
+| Internal network | A network that the operator lists in `internal_networks`. The verifier milter doesn't check mail from it, and trusts its Authentication-Results, X-Assaytrum-ID and X-Assaytrum-Sign fields. Its hosts are the "trusted MTAs" of RFC 8601 §5 | [VFY-002, VFY-009](requirements.md#checking-mail) |
 | Resolver | The part of the milter that answers the DNS questions of a check and looks up the key records for the key API. It asks a recursive server, which finds the answer in the DNS for it | [RSV-001](requirements.md#dns), [Architecture](../explanation/architecture.md#the-resolver) |
 | Lookup | One DNS question that the resolver asks, with all its tries. Several messages can wait for the same one | [RSV-006](requirements.md#dns), [LIM-019](requirements.md#limits) |
 

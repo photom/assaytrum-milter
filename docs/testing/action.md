@@ -12,6 +12,7 @@ Scenarios for the module `action`, which picks the action for a message from the
 - [Messages under an arrangement](#messages-under-an-arrangement)
 - [The operator's signature at the top](#the-operators-signature-at-the-top)
 - [Users' mail](#users-mail)
+- [Other mail from a cloud ESP](#other-mail-from-a-cloud-esp)
 - [Temporary errors](#temporary-errors)
 - [Temporary errors that hide who signed](#temporary-errors-that-hide-who-signed)
 - [Several outcomes](#several-outcomes)
@@ -23,13 +24,14 @@ The module gets these values, and needs neither a message nor DNS:
 - the results of assaytrum for SPF, DKIM2 and DMARC
 - the signing domain and the `nd=` of the highest DKIM2 signature
 - whether the message is users' mail (OUT-002), or whether a temporary error hides this (OUT-003)
+- whether it comes from a network of a cloud ESP whose other mail the operator has refused (OUT-006)
 - the settings
 
 Unless a scenario has other values:
 
 - The operator has the signing domain `void.test`, trusts the null body recipes of `trusted.test`, and accepts on every outcome. It defers a message with DKIM2 TEMPERROR, which is the default.
 - It has an arrangement with a cloud ESP, in which `forwards.signing_domains` is `esp.test` and `forwards.nd` is `void.test`.
-- The message isn't users' mail. The highest DKIM2 signature has `d=other.test` and no `nd=`. The results that the scenario doesn't name are no outcomes.
+- The message isn't users' mail, and doesn't come from a network whose other mail the operator has refused. The highest DKIM2 signature has `d=other.test` and no `nd=`. The results that the scenario doesn't name are no outcomes.
 
 "SPF" means the result for MAIL FROM (VFY-007). "Rejects on SPF `fail`" means that the operator has set this action for it. "Rejected with 5.7.23" stands for a 550 reply with this enhanced status code, and "deferred with 4.7.5" for a 451 reply.
 
@@ -120,6 +122,18 @@ The operator rejects on every outcome.
 | ACTION-072 | unit | A temporary error hides whether the message is users' mail. SPF gives `fail`, and DMARC gives `fail` under `p=reject` | the action is picked | deferred with 4.7.5, and the only outcome is `users_mail_unknown` | [OUT-003](../reference/requirements.md#users-mail-from-a-cloud-esp), [ACT-018](../reference/requirements.md#acting-on-the-results) |
 | ACTION-073 | unit | The same, with DKIM2 FAIL | the action is picked | rejected with 5.7.20 and the outcomes `dkim2_fail` and `users_mail_unknown`: this action also applies to users' mail, so a retry can't help | [OUT-003, OUT-005](../reference/requirements.md#users-mail-from-a-cloud-esp), [ACT-009, ACT-018](../reference/requirements.md#acting-on-the-results) |
 
+## Other mail from a cloud ESP
+
+The message comes from a network of a cloud ESP whose other mail the operator has refused. It isn't users' mail, and isn't under an arrangement.
+
+| ID | Level | Given | When | Then | Checks |
+|---|---|---|---|---|---|
+| ACTION-074 | unit | No action is set, and no check has an outcome. In a second message, DKIM2 gives PASS, and the highest signature has `d=void.test` | the action for each is picked | each is rejected with 5.7.1, and the only outcome is `esp_refused` | [OUT-006](../reference/requirements.md#users-mail-from-a-cloud-esp), [ACT-017](../reference/requirements.md#acting-on-the-results), [RFC 3463 §3.8](https://www.rfc-editor.org/rfc/rfc3463#section-3.8) |
+| ACTION-075 | unit | The same settings. One message is users' mail. Another one is under an arrangement, and has DKIM2 FAIL only because the next signature is missing | the action for each is picked | each message is accepted without an outcome | [OUT-006](../reference/requirements.md#users-mail-from-a-cloud-esp), [ACT-011](../reference/requirements.md#acting-on-the-results) |
+| ACTION-076 | unit | The operator rejects on SPF `fail` and on DMARC `fail` under `reject`. Both results | the action is picked | rejected with 5.7.1 and the outcomes `esp_refused`, `spf_fail` and `dmarc_fail`. The text names neither SPF nor DMARC | [ACT-009, ACT-017](../reference/requirements.md#acting-on-the-results), [ADR 0046](../adr/0046-the-refusal-of-other-mail-from-a-cloud-esp-has-the-code-5-7-1-and-comes-before-the-results-of-the-checks.md) |
+| ACTION-077 | unit | DKIM2 TEMPERROR, and the highest signature has `d=esp.test` and `nd=void.test`. In a second message, a temporary error hides whether it is users' mail | the action for each is picked | each is deferred with 4.7.5. The only outcome is `dkim2_temperror` for the first one, and `users_mail_unknown` for the second | [ACT-018](../reference/requirements.md#acting-on-the-results), [OUT-003](../reference/requirements.md#users-mail-from-a-cloud-esp) |
+| ACTION-078 | unit | DKIM2 TEMPERROR, and the highest signature has `d=other.test`. In a second message, it has `d=esp.test` and `nd=void.test`, and `dkim2_temperror` is set to `"accept"` | the action for each is picked | each is rejected with 5.7.1 and the outcomes `esp_refused` and `dkim2_temperror` | [ACT-004, ACT-009, ACT-018](../reference/requirements.md#acting-on-the-results) |
+
 ## Temporary errors
 
 | ID | Level | Given | When | Then | Checks |
@@ -157,13 +171,13 @@ DKIM2 gives TEMPERROR. The operator rejects on SPF `fail` and on DMARC `fail` un
 
 | ID | Level | Given | When | Then | Checks |
 |---|---|---|---|---|---|
-| ACTION-110 | unit | Each outcome that rejects or defers a message, and each group of outcomes that gives 5.7.26. The results hold an SPF explanation, the text of the DKIM2 result, and the domains `sender.test` and `void.test` | the reply is made | the text names each check that the code stands for, as `SPF`, `DKIM`, `DKIM2` or `DMARC`. It is the same for other domains, and holds neither the explanation nor the text of the result | [ACT-017](../reference/requirements.md#acting-on-the-results), [RFC 9989 §7.2](https://www.rfc-editor.org/rfc/rfc9989#section-7.2) |
+| ACTION-110 | unit | Each outcome that rejects or defers a message, and each group of outcomes that gives 5.7.26. The results hold an SPF explanation, the text of the DKIM2 result, and the domains `sender.test` and `void.test` | the reply is made | the text names each check that the code stands for, as `SPF`, `DKIM`, `DKIM2` or `DMARC`. The one for `esp_refused` names none, and says that the server takes only mail of its own users from this service. The text is the same for other domains, and holds neither the explanation nor the text of the result | [ACT-017](../reference/requirements.md#acting-on-the-results), [RFC 9989 §7.2](https://www.rfc-editor.org/rfc/rfc9989#section-7.2) |
 | ACTION-111 | property | Each outcome and each action | the reply is made | a rejected message has 550 and a code 5.7.x, and a deferred one has 451 and a code 4.x.x. An accepted or quarantined message has no reply. The text is printable ASCII in one line | [ACT-002, ACT-017](../reference/requirements.md#acting-on-the-results), [RFC 5321 §4.2](https://www.rfc-editor.org/rfc/rfc5321#section-4.2) |
 
 ## Every combination
 
 | ID | Level | Given | When | Then | Checks |
 |---|---|---|---|---|---|
-| ACTION-120 | property | Any results, any domains of the highest signature, any answer whether the message is users' mail, and any actions | the action is picked | the first outcome has the action that is picked, and no later one has an action that comes before it in the order of ACT-009. Without an outcome, the message is accepted | [ACT-006, ACT-009](../reference/requirements.md#acting-on-the-results) |
-| ACTION-121 | property | The same, where the operator accepts on every outcome, `dkim2_temperror` is `"accept"`, and no temporary error hides whether the message is users' mail | the action is picked | the message is accepted | [ACT-003, ACT-004](../reference/requirements.md#acting-on-the-results) |
+| ACTION-120 | property | Any results, any domains of the highest signature, any answer whether the message is users' mail and whether OUT-006 covers its network, and any actions | the action is picked | the first outcome has the action that is picked, and no later one has an action that comes before it in the order of ACT-009. Without an outcome, the message is accepted | [ACT-006, ACT-009](../reference/requirements.md#acting-on-the-results) |
+| ACTION-121 | property | The same, where the operator accepts on every outcome and refuses no other mail of an ESP, `dkim2_temperror` is `"accept"`, and no temporary error hides whether the message is users' mail | the action is picked | the message is accepted | [ACT-003, ACT-004](../reference/requirements.md#acting-on-the-results) |
 | ACTION-122 | property | Results in which SPF gives `fail`, and an operator that rejects on it | the action is picked | the message is accepted or quarantined only when it is users' mail, when it is under an arrangement, or when the highest signature is a proven one of the operator | [ACT-011, ACT-012](../reference/requirements.md#acting-on-the-results), [OUT-005](../reference/requirements.md#users-mail-from-a-cloud-esp) |

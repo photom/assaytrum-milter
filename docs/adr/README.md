@@ -49,6 +49,7 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0043](0043-the-verifier-milter-deletes-authentication-results-fields-with-the-operators-authserv-id-an-unknown-version-or-an-unreadable-beginning-except-in-mail-from-internal-networks.md) | The verifier milter deletes Authentication-Results fields with the operator's authserv-id, an unknown version or an unreadable beginning, except in mail from internal networks | Accepted |
 | [0044](0044-a-rejected-message-gets-the-enhanced-status-code-of-the-check-that-failed-and-a-fixed-text.md) | A rejected message gets the enhanced status code of the check that failed, and a fixed text | Accepted |
 | [0045](0045-the-verifier-milter-defers-a-message-while-a-temporary-error-hides-that-the-actions-for-spf-and-dmarc-dont-apply.md) | The verifier milter defers a message while a temporary error hides that the actions for SPF and DMARC don't apply | Accepted |
+| [0046](0046-the-refusal-of-other-mail-from-a-cloud-esp-has-the-code-5-7-1-and-comes-before-the-results-of-the-checks.md) | The refusal of other mail from a cloud ESP has the code 5.7.1 and comes before the results of the checks | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.
