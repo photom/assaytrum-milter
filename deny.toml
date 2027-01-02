@@ -25,10 +25,17 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
+# libfuzzer-sys holds LLVM's libFuzzer under the NCSA license. Only the fuzz
+# package uses it, and no release contains that package.
+exceptions = [
+    { allow = ["NCSA"], crate = "libfuzzer-sys" },
+]
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# The fuzz package depends on the milter by path.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

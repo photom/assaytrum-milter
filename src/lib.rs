@@ -6,3 +6,6 @@
 #![forbid(clippy::disallowed_methods)]
 
 pub mod entry;
+
+#[cfg(test)]
+mod random;

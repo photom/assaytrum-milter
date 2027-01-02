@@ -221,6 +221,7 @@ mod tests {
     use super::{
         AssaytrumId, InvalidPart, MtaId, QueueId, RandomFailure, RandomPart, RandomSource,
     };
+    use crate::random::Random;
 
     const RANDOM_PART: &str = "k7q2m5xw3rbd6taj4yhn7zcv2e";
     const EXAMPLE: &str = "mx1-company-test.4dVq2x1Tz9.k7q2m5xw3rbd6taj4yhn7zcv2e";
@@ -251,28 +252,6 @@ mod tests {
     fn assert_none_reads(values: &[String]) {
         for value in values {
             assert_eq!(read(value), None, "{value:?}");
-        }
-    }
-
-    /// A generator (xorshift64) that gives the same numbers in each run.
-    struct Random(u64);
-
-    impl Random {
-        /// The next value below `end`.
-        fn below(&mut self, end: usize) -> usize {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            usize::try_from(self.0 >> 32).unwrap() % end
-        }
-
-        /// A text of 1 to `limit` characters from `characters`.
-        fn text(&mut self, characters: &[u8], limit: usize) -> String {
-            let mut text = String::new();
-            for _ in 0..=self.below(limit) {
-                text.push(char::from(characters[self.below(characters.len())]));
-            }
-            text
         }
     }
 
@@ -477,16 +456,13 @@ mod tests {
         let characters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-";
         // A queue ID has no hyphen.
         let (_, letters_and_digits) = characters.split_last().unwrap();
-        let mut random = Random(25);
+        let mut random = Random::new(25);
         let mut longest = 0;
         for _ in 0..10_000 {
             let mta_id = MtaId::new(&random.text(characters, 63)).unwrap();
             let queue_id = QueueId::new(&random.text(letters_and_digits, 64)).unwrap();
-            let mut bytes = [0; 16];
-            for byte in &mut bytes {
-                *byte = u8::try_from(random.below(256)).unwrap();
-            }
-            let made = AssaytrumId::new(mta_id, queue_id, &Fixed(Ok(bytes))).unwrap();
+            let source = Fixed(Ok(random.bytes()));
+            let made = AssaytrumId::new(mta_id, queue_id, &source).unwrap();
             let text = made.text();
             assert_eq!(AssaytrumId::from_field_value(text.as_bytes()), Some(made));
             assert!(text.len() <= 155, "{text}");
