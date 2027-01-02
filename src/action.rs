@@ -1,7 +1,9 @@
 //! The action for a message, picked from the results of its checks (ACT-001).
 
+mod dmarc;
 mod reply;
 
+pub use dmarc::{Dmarc, Policy, PublishedPolicy};
 pub use reply::Reply;
 
 use crate::settings::{Action, Actions, TemperrorAction};
@@ -13,6 +15,8 @@ pub struct Results {
     pub spf: Spf,
     /// The result of DKIM2.
     pub dkim2: Dkim2,
+    /// The result of DMARC.
+    pub dmarc: Dmarc,
 }
 
 /// The result of SPF.
@@ -20,6 +24,8 @@ pub struct Results {
 pub enum Spf {
     /// `fail`.
     Fail,
+    /// `temperror`.
+    Temperror,
     /// A result without an outcome, or the check is turned off.
     Other,
 }
@@ -38,17 +44,27 @@ pub enum Dkim2 {
 }
 
 /// Something that an action applies to. Outcomes with the same action are in
-/// the order of the variants: SPF, DKIM2 (ACT-009).
+/// the order of the variants: SPF, DKIM2, DMARC (ACT-009).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
     /// SPF `fail` (ACT-001).
     SpfFail,
+    /// SPF `temperror` (ACT-014).
+    SpfTemperror,
     /// DKIM2 FAIL (ACT-001).
     Dkim2Fail,
     /// DKIM2 PERMERROR (ACT-001).
     Dkim2Permerror,
     /// DKIM2 TEMPERROR (ACT-004).
     Dkim2Temperror,
+    /// DMARC `fail` under an effective policy other than `none` (ACT-001).
+    DmarcFail,
+    /// DMARC `temperror` (ACT-007).
+    DmarcTemperror,
+    /// DMARC `threat` (ACT-010).
+    DmarcThreat,
+    /// DMARC `permerror` (ACT-010).
+    DmarcPermerror,
 }
 
 /// What the verifier milter does with a message, and why.
@@ -94,13 +110,14 @@ impl From<Action> for Asked {
     }
 }
 
-/// Picks the action for a message. It doesn't know ACT-005, ACT-007, ACT-008,
-/// ACT-010 to ACT-015, ACT-018, OUT-003 and OUT-005 yet, so nothing may call
-/// it before it does.
+/// Picks the action for a message. It doesn't know ACT-005, ACT-011 to
+/// ACT-013, ACT-015, ACT-018, OUT-003 and OUT-005 yet, so nothing may call it
+/// before it does.
 pub fn pick(results: &Results, actions: &Actions) -> Picked {
     let mut asked = Vec::new();
     asked.extend(spf(results.spf, actions));
     asked.extend(dkim2(results.dkim2, actions));
+    asked.extend(dmarc::asked(results.dmarc, actions));
     asked.sort();
     let decision = match asked.first() {
         Some((Asked::Reject, outcome)) => {
@@ -127,6 +144,7 @@ pub fn pick(results: &Results, actions: &Actions) -> Picked {
 fn spf(spf: Spf, actions: &Actions) -> Option<(Asked, Outcome)> {
     match spf {
         Spf::Fail => Some((actions.spf_fail.into(), Outcome::SpfFail)),
+        Spf::Temperror => Some((on_temperror(actions.spf_fail), Outcome::SpfTemperror)),
         Spf::Other => None,
     }
 }
@@ -147,16 +165,41 @@ fn dkim2(dkim2: Dkim2, actions: &Actions) -> Option<(Asked, Outcome)> {
     }
 }
 
+/// What a temporary error asks for, when it hides a result that would have
+/// gotten `action` (ACT-007, ACT-014).
+fn on_temperror(action: Action) -> Asked {
+    match action {
+        Action::Accept => Asked::Accept,
+        Action::Quarantine | Action::Reject => Asked::Defer,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Decision, Dkim2, Outcome, Results, Spf, pick};
+    use super::{Decision, Dkim2, Dmarc, Outcome, Policy, PublishedPolicy, Results, Spf, pick};
     use crate::settings::{Action, Actions, TemperrorAction};
 
-    /// Checks the decision for a message with these results, and its outcomes.
-    /// A reply is written as its code and its enhanced status code.
+    /// Checks the decision for a message without an outcome of DMARC.
     #[track_caller]
     fn check(spf: Spf, dkim2: Dkim2, actions: &Actions, decision: &str, outcomes: &[Outcome]) {
-        let picked = pick(&Results { spf, dkim2 }, actions);
+        let results = Results {
+            spf,
+            dkim2,
+            dmarc: Dmarc::Other,
+        };
+        check_all(&results, actions, decision, outcomes);
+    }
+
+    /// Checks the decision for a message with `results`, and its outcomes. A
+    /// reply is written as its code and its enhanced status code.
+    #[track_caller]
+    pub(super) fn check_all(
+        results: &Results,
+        actions: &Actions,
+        decision: &str,
+        outcomes: &[Outcome],
+    ) {
+        let picked = pick(results, actions);
         let short = match &picked.decision {
             Decision::Reject(reply) | Decision::Defer(reply) => {
                 format!("{} {}", reply.code(), reply.enhanced_code())
@@ -234,6 +277,20 @@ mod tests {
     }
 
     #[test]
+    fn action_081_defers_on_spf_temperror_when_a_fail_has_an_action() {
+        let outcomes = [Outcome::SpfTemperror];
+        let cases = [
+            (Action::Accept, "accept"),
+            (Action::Quarantine, "451 4.7.24"),
+            (Action::Reject, "451 4.7.24"),
+        ];
+        for (action, decision) in cases {
+            let actions = on_spf_fail(action);
+            check(Spf::Temperror, Dkim2::Other, &actions, decision, &outcomes);
+        }
+    }
+
+    #[test]
     fn action_100_rejects_rather_than_defers() {
         let actions = on_spf_fail(Action::Reject);
         let outcomes = [Outcome::SpfFail, Outcome::Dkim2Temperror];
@@ -249,14 +306,74 @@ mod tests {
         check(Spf::Fail, error, &actions, "451 4.7.5", &outcomes);
     }
 
+    /// The results of a message that fails SPF, DKIM2 and DMARC.
+    const ALL_FAIL: Results = Results {
+        spf: Spf::Fail,
+        dkim2: Dkim2::Fail,
+        dmarc: Dmarc::Fail(PublishedPolicy {
+            policy: Policy::Reject,
+            test_mode: false,
+        }),
+    };
+
+    #[test]
+    fn action_102_has_the_outcome_that_decided_first() {
+        let actions = Actions {
+            dkim2_fail: Action::Quarantine,
+            ..Actions::default()
+        };
+        let outcomes = [Outcome::Dkim2Fail, Outcome::SpfFail, Outcome::DmarcFail];
+        check_all(&ALL_FAIL, &actions, "quarantine", &outcomes);
+    }
+
     #[test]
     fn action_103_has_a_code_for_several_failed_checks() {
         let actions = Actions {
-            spf_fail: Action::Reject,
             dkim2_fail: Action::Reject,
+            dmarc_reject: Action::Reject,
+            ..on_spf_fail(Action::Reject)
+        };
+        let all = [Outcome::SpfFail, Outcome::Dkim2Fail, Outcome::DmarcFail];
+        check(Spf::Fail, Dkim2::Fail, &actions, "550 5.7.26", &all[..2]);
+        let mut results = ALL_FAIL;
+        check_all(&results, &actions, "550 5.7.26", &all);
+        results.spf = Spf::Other;
+        check_all(&results, &actions, "550 5.7.26", &all[1..]);
+        results = ALL_FAIL;
+        results.dkim2 = Dkim2::Other;
+        let outcomes = [Outcome::SpfFail, Outcome::DmarcFail];
+        check_all(&results, &actions, "550 5.7.26", &outcomes);
+    }
+
+    #[test]
+    fn action_104_counts_only_the_checks_that_reject() {
+        let actions = Actions {
+            dmarc_reject: Action::Reject,
             ..Actions::default()
         };
-        let outcomes = [Outcome::SpfFail, Outcome::Dkim2Fail];
-        check(Spf::Fail, Dkim2::Fail, &actions, "550 5.7.26", &outcomes);
+        let mut results = ALL_FAIL;
+        results.dkim2 = Dkim2::Other;
+        let outcomes = [Outcome::DmarcFail, Outcome::SpfFail];
+        check_all(&results, &actions, "550 5.7.1", &outcomes);
+    }
+
+    #[test]
+    fn action_105_defers_with_the_code_of_the_first_error() {
+        let results = Results {
+            spf: Spf::Temperror,
+            dkim2: Dkim2::Temperror,
+            dmarc: Dmarc::Temperror(None),
+        };
+        let actions = Actions {
+            dmarc_quarantine: Action::Reject,
+            dmarc_reject: Action::Reject,
+            ..on_spf_fail(Action::Reject)
+        };
+        let outcomes = [
+            Outcome::SpfTemperror,
+            Outcome::Dkim2Temperror,
+            Outcome::DmarcTemperror,
+        ];
+        check_all(&results, &actions, "451 4.7.24", &outcomes);
     }
 }
