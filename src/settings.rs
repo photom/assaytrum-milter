@@ -1,9 +1,11 @@
 //! The checked settings (CFG-001).
 
+mod checks;
 mod domain;
 mod field;
 mod network;
 
+pub use checks::{Checks, InvalidChecks};
 pub use domain::{Domain, Domains, lowercase};
 pub use field::{FieldName, FieldNames, InvalidFieldName};
 pub use network::{InvalidNetwork, Network, Networks};
@@ -35,7 +37,7 @@ pub enum TemperrorAction {
 
 /// What the verifier milter needs to pick the action for a message.
 #[derive(Debug, Clone)]
-pub struct Verifier {
+pub struct ActionSettings {
     /// The operator's actions.
     pub actions: Actions,
     /// The operator's own signing domains.

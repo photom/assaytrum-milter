@@ -1,7 +1,7 @@
 //! The actions for the results of DMARC (ACT-007, ACT-008, ACT-010, ACT-013).
 
 use super::{Asked, Outcome, Results, on_temperror};
-use crate::settings::{Action, Actions, Domain, Verifier};
+use crate::settings::{Action, ActionSettings, Actions, Domain};
 use assaytrum::{CheckResults, DmarcOutcome, DmarcResult, PolicyTag};
 
 /// The result of DMARC.
@@ -122,7 +122,7 @@ struct SenderActions {
 impl SenderActions {
     /// Gives the actions for `from_domain`. The operator can set those for its
     /// own domains separately (ACT-010, ACT-013).
-    fn new(from_domain: Option<&Domain>, settings: &Verifier) -> SenderActions {
+    fn new(from_domain: Option<&Domain>, settings: &ActionSettings) -> SenderActions {
         let set = &settings.actions;
         let mut actions = SenderActions {
             quarantine: set.dmarc_quarantine,
@@ -168,7 +168,7 @@ fn on_threat(actions: &Actions) -> Action {
 }
 
 /// What the result of DMARC asks for.
-pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Outcome)> {
+pub(super) fn asked(results: &Results, settings: &ActionSettings) -> Option<(Asked, Outcome)> {
     let actions = SenderActions::new(results.from_domain.as_ref(), settings);
     match results.dmarc {
         Dmarc::Fail(published) => match published.effective() {

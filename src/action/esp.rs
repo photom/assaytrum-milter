@@ -1,7 +1,7 @@
 //! The refusal of other mail from a cloud ESP (OUT-006).
 
 use super::{Asked, Outcome, Results, exemption::is_expected};
-use crate::settings::Verifier;
+use crate::settings::ActionSettings;
 
 /// The network that a message comes from, as far as an action depends on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub enum Network {
 }
 
 /// What the network of a message asks for.
-pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Outcome)> {
+pub(super) fn asked(results: &Results, settings: &ActionSettings) -> Option<(Asked, Outcome)> {
     match results.network {
         Network::OtherMailRefused if !is_expected(results, settings) => {
             Some((Asked::Reject, Outcome::EspRefused))
