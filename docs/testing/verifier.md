@@ -137,6 +137,8 @@ The first ESP has `192.0.2.0/24` in `networks`, and `refuse_other_mail` is on.
 |---|---|---|---|---|---|
 | VERIFIER-090 | unit | A message from outside with two X-Assaytrum-Sign fields | it is checked and accepted | both are deleted | [SIG-030](../reference/requirements.md#signing) |
 | VERIFIER-091 | unit | The names `X-Void-ID` and `X-Void-Sign` in `[field_names]`. A message with DKIM2 PASS that has a field with each of these names and with each default name | it is checked and accepted | the two fields with the names of the operator are deleted, and the other two stay. The Assaytrum ID is in a new `X-Void-ID` field | [CFG-007](../reference/requirements.md#configuration) |
+| VERIFIER-095 | unit | The names `X-a`, `X-Void-ID` and one of 64 characters. Then `X-`, one of 65 characters, `Void-ID`, `x-Void-ID`, `X-Void ID`, `X-Void:ID` and `X-Vöid` | each is read as a name for `[field_names]` | the first three are taken, and the others are not | [CFG-007](../reference/requirements.md#configuration), [Field names](../reference/configuration.md#field-names), [RFC 5322 §2.2](https://www.rfc-editor.org/rfc/rfc5322#section-2.2) |
+| VERIFIER-097 | unit | The name `X-Void` for the Assaytrum ID. For the mark, the names `X-Void`, `X-VOID` and `X-Void-2` | each pair is read as `[field_names]` | only the third pair is taken: names that differ only in case name the same field | [CFG-007](../reference/requirements.md#configuration), [Values](../reference/configuration.md#values), [Rules between settings](../reference/configuration.md#rules-between-settings), [RFC 5322 §1.2.2](https://www.rfc-editor.org/rfc/rfc5322#section-1.2.2) |
 
 ## Errors and the log
 
