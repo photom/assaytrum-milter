@@ -24,7 +24,9 @@ What the milter writes to its log, and which metrics it sends. [Configuration fi
    | `info` | The result of a message, a change of keys, start and stop |
 
 3. The result of a message is always `info`, also when the milter refuses the message or sends it on without a signature. Otherwise, outside senders could fill the log with warnings.
-4. When DNS or the store keeps failing, only the first failure is a `warn` entry. The metrics count the others, and one `info` entry says that it works again.
+4. Failures of DNS and the store have these entries:
+   - A failed DNS lookup has no entry of its own. It often means that the DNS of one sender's domain is broken, and outside senders could fill the log with such failures. It shows in the entry of the message and in the metrics. When the milter has asked questions for one minute and no lookup has succeeded, it writes one `warn` entry. The minute begins with the first lookup that fails after a successful one. One `info` entry says that DNS works again.
+   - When the store keeps failing, only the first failure is a `warn` entry. The metrics count the others, and one `info` entry says that the store works again.
 5. PRT-004 and PRT-006 hold at every level, and for the text of errors. PRT-004 has one exception, the trace that `log.trace` turns on. PRT-006 holds for the trace too. The program doesn't write the entries of outside crates, except those of miltertrum and assaytrum.
 6. Values from a message, the MTA, DNS or a request are escaped and have a maximum length, so one entry is always one line. Only printable ASCII characters other than quotation marks and backslashes stay as they are. A value has at most 255 characters before the escaping, and the milter cuts off the rest.
 7. The attributes of a metric take their values from the fixed sets on this page, or from the configuration where the number is small, such as the MTA-ID of a listener. Domains, queue IDs and selectors appear only in the log.
@@ -171,7 +173,7 @@ The two histograms have the bucket boundaries of [miltertrum](https://github.com
 | `unreadable` | The milter couldn't read the answer (RSV-003) | |
 | `file_system` | | The directory couldn't be written or read |
 
-An answer that a name doesn't exist is no failure, and neither is a store entry that doesn't exist.
+An answer that a name doesn't exist is a success, and so is the answer that there is no such store entry.
 
 ## Entries and metrics of miltertrum
 

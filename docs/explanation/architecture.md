@@ -271,8 +271,10 @@ flowchart TD
     match -->|"Three wrong ones"| tcp["Ask over TCP"]
     match -->|"Error code, or<br/>none in time"| next["Next try, or a<br/>temporary failure"]
     cut -->|"Yes"| tcp
-    cut -->|"No"| keep["Keep it for its TTL"]
-    tcp -->|"Answer"| keep
+    cut -->|"No"| read(["Can the milter<br/>read it?"])
+    tcp -->|"Answer"| read
+    read -->|"Yes"| keep["Keep it for its TTL"]
+    read -->|"No"| next
     tcp -->|"Error code, or<br/>no answer"| next
     keep --> done
 ```
