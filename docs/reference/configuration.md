@@ -190,7 +190,7 @@ The keys in `[verifier.actions]` take `"accept"`, `"quarantine"` or `"reject"` (
 | `dmarc_reject` | `"accept"` | DMARC `fail` under the effective policy `reject`. The value `"reject"` departs from RFC 9989 §7.4 | ACT-001, ACT-003, ACT-008 |
 | `dmarc_threat` | The value of `dmarc_reject` | DMARC `threat` and `permerror` | ACT-010 |
 | `own_dmarc_quarantine` | The value of `dmarc_quarantine` | As `dmarc_quarantine`, for the operator's own domains | ACT-013 |
-| `own_dmarc_reject` | The value of `dmarc_reject` | As `dmarc_reject`, for the operator's own domains. It also decides on `permerror` for them | ACT-010, ACT-013 |
+| `own_dmarc_reject` | The value of `dmarc_reject` | As `dmarc_reject`, for the operator's own domains. When it is set, it also decides on `permerror` for them, in place of `dmarc_threat` | ACT-010, ACT-013 |
 
 One more key in this table has other values:
 

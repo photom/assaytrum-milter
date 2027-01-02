@@ -60,7 +60,7 @@ With `log.trace`, the log also has the trace of each message. Each event of a tr
 | `mta_id` | The MTA-ID (ORG-004) |
 | `queue_id` | The queue ID that the MTA gave to the message |
 | `action` | `accept`, `quarantine`, `reject` or `defer`. The signer milter never has `quarantine` |
-| `outcome` | Each [outcome](#outcomes) that an action applied to, also when this action was to accept the message. The first one decided the action (ACT-009) |
+| `outcome` | Each [outcome](#outcomes) that an action applied to, also when this action was to accept the message. They are in the order of ACT-009, and the first one decided the action |
 | `duration_ms` | The milliseconds from MAIL FROM to the reply at the end of the message |
 
 When a field has several values, commas separate them.
