@@ -48,9 +48,9 @@ pub(super) fn asked(spf: Spf, actions: &Actions) -> Option<(Asked, Outcome)> {
 #[cfg(test)]
 mod tests {
     use super::Spf;
-    use crate::action::checked::{check, options};
     use crate::action::tests::{NOTHING, check_all};
     use crate::action::{Outcome, Results};
+    use crate::checked::{check, options};
     use crate::settings::{Action, Actions};
     use assaytrum::{CheckResults, Kind, SpfOutcome};
 

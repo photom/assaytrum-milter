@@ -93,24 +93,13 @@ pub(super) fn all_trusted(recipes: &[Option<Domain>], settings: &Verifier) -> bo
 #[cfg(test)]
 mod tests {
     use super::Dkim2;
-    use crate::action::checked::{self, TIME};
     use crate::action::tests::domain;
+    use crate::checked::{self, KEY, TIME, key_record, sign};
     use crate::settings::Domain;
     use assaytrum::{
-        BodyRevision, Dkim2Signer, Dkim2Signing, Kind, MemorySigner, Revision, Signing,
-        SigningOptions, SigningOutcome, VerificationTime,
+        BodyRevision, Dkim2Signer, Dkim2Signing, Kind, MemorySigner, Revision, SigningOptions,
+        VerificationTime,
     };
-
-    /// The example key of RFC 8463 Appendix A.1.
-    const KEY: [u8; 32] = [
-        0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c,
-        0xc4, 0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03, 0x1c, 0xae,
-        0x7f, 0x60,
-    ];
-
-    /// Its key record, at the name for the selector `sel` of `sender.test`.
-    const KEY_RECORD: &str = "sel._domainkey.sender.test. TXT \
-        \"k=ed25519; p=11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=\"";
 
     /// The message, without a signature.
     const MESSAGE: &str = "From: alice@sender.test\r\n\r\nHi.\r\n";
@@ -136,22 +125,7 @@ mod tests {
         let time = VerificationTime::from_unix_seconds(TIME).unwrap();
         let mut options = SigningOptions::new(time);
         options.dkim2 = Some(dkim2);
-        let mut signing = Signing::new(options).unwrap();
-        signing.whole_message(MESSAGE.as_bytes()).unwrap();
-        for request in signing.take_requests() {
-            let signature = keys.sign_now(&request, None);
-            signing.answer(request.id, signature).unwrap();
-        }
-        let outcome = signing.take_results().unwrap().dkim2;
-        let Some(SigningOutcome::Written(fields)) = outcome else {
-            panic!("{outcome:?}");
-        };
-        let mut message = String::new();
-        for field in fields {
-            let value = str::from_utf8(field.value()).unwrap();
-            message += &format!("{}:{value}\r\n", field.name());
-        }
-        message + MESSAGE
+        sign(&keys, options, MESSAGE)
     }
 
     /// The result of DKIM2 for a message, for a caller that signs as
@@ -160,7 +134,8 @@ mod tests {
         let mut options = checked::options(&[Kind::Dkim2], 512);
         options.limits.header_field_count = header_fields;
         options.dkim2_next_domains.push("void.test".to_owned());
-        Dkim2::from(&checked::check(options, message, KEY_RECORD))
+        let record = key_record("sel._domainkey.sender.test");
+        Dkim2::from(&checked::check(options, message, &record))
     }
 
     #[test]

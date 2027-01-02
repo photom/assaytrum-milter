@@ -1,8 +1,6 @@
 //! The action for a message, picked from the results of its checks (ACT-001).
 
 #[cfg(test)]
-mod checked;
-#[cfg(test)]
 mod combinations;
 mod dkim2;
 mod dmarc;
@@ -196,8 +194,9 @@ fn on_temperror(action: Action) -> Asked {
 mod tests {
     use super::{
         Decision, Dkim2, Dmarc, HighestSignature, Network, Outcome, Policy, PublishedPolicy,
-        Results, Spf, UsersMail, checked, pick,
+        Results, Spf, UsersMail, pick,
     };
+    use crate::checked;
     use crate::settings::{
         Action, Actions, Arrangement, Domain, Domains, TemperrorAction, Verifier,
     };

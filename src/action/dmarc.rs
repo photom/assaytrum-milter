@@ -201,7 +201,8 @@ pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Ou
 mod tests {
     use super::{Dmarc, Policy, PublishedPolicy};
     use crate::action::tests::{NOTHING, check_all, check_settings, domain, operator};
-    use crate::action::{Outcome, Results, checked};
+    use crate::action::{Outcome, Results};
+    use crate::checked;
     use crate::settings::{Action, Actions};
     use assaytrum::{CheckOptions, DkimSource, DmarcMode, Kind};
 
