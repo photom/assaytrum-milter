@@ -84,7 +84,7 @@ The words that the documents of assaytrum-milter use with a meaning of their own
 | Term | Meaning | Defined in |
 |---|---|---|
 | Result | What a check says about a message, such as SPF `pass` or DKIM2 FAIL. SPF, DKIM and DMARC write their results in small letters, and DKIM2 in capitals | [VFY-003](requirements.md#checking-mail) |
-| Outcome | A result for which the operator can set an action | [ACT-001](requirements.md#acting-on-the-results) |
+| Outcome | Something that an action applies to, such as SPF `fail` or a store that can't be reached | [ACT-001](requirements.md#acting-on-the-results), [Telemetry](telemetry.md#outcomes) |
 | Action | What the verifier milter does with a message after an outcome: accept, quarantine or reject | [ACT-002](requirements.md#acting-on-the-results) |
 | Effective policy | The DMARC policy by which the verifier milter picks the action. It is the published one, or one level below when the domain is in test mode | [ACT-008](requirements.md#acting-on-the-results) |
 | Accept | Let the message go on to its recipients, with the results in the Authentication-Results field | [ACT-003](requirements.md#acting-on-the-results) |

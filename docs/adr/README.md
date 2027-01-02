@@ -46,6 +46,8 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0040](0040-the-verifier-milter-refuses-a-message-whose-header-section-begins-with-a-space-or-a-tab.md) | The verifier milter refuses a message whose header section begins with a space or a tab | Accepted |
 | [0041](0041-the-verifier-milter-deletes-authentication-results-fields-with-the-operators-authserv-id-or-an-unknown-version-except-in-mail-from-internal-networks.md) | The verifier milter deletes Authentication-Results fields with the operator's authserv-id or an unknown version, except in mail from internal networks | Accepted |
 | [0042](0042-a-dkim-signature-counts-the-same-when-its-key-is-in-test-mode.md) | A DKIM signature counts the same when its key is in test mode | Accepted |
+| [0044](0044-a-rejected-message-gets-the-enhanced-status-code-of-the-check-that-failed-and-a-fixed-text.md) | A rejected message gets the enhanced status code of the check that failed, and a fixed text | Accepted |
+| [0045](0045-the-verifier-milter-defers-a-message-while-a-temporary-error-hides-that-the-actions-for-spf-and-dmarc-dont-apply.md) | The verifier milter defers a message while a temporary error hides that the actions for SPF and DMARC don't apply | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.
