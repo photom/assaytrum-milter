@@ -2,6 +2,7 @@
 
 use super::{Asked, Outcome, Results, on_temperror};
 use crate::settings::{Action, Actions, Domain, Verifier};
+use assaytrum::{CheckResults, DmarcOutcome, DmarcResult, PolicyTag};
 
 /// The result of DMARC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +19,25 @@ pub enum Dmarc {
     Other,
 }
 
+impl From<&CheckResults> for Dmarc {
+    fn from(checked: &CheckResults) -> Dmarc {
+        let Some(result) = &checked.dmarc else {
+            return Dmarc::Other;
+        };
+        match (result.outcome, PublishedPolicy::read(result)) {
+            (DmarcOutcome::Fail, Some(published)) => Dmarc::Fail(published),
+            // assaytrum gives no `fail` without a policy. If it did, the policy
+            // would be as unknown as with a `temperror`.
+            (DmarcOutcome::Fail | DmarcOutcome::Temperror, published) => {
+                Dmarc::Temperror(published)
+            }
+            (DmarcOutcome::Permerror, _) => Dmarc::Permerror,
+            (DmarcOutcome::Threat, _) => Dmarc::Threat,
+            (DmarcOutcome::Pass | DmarcOutcome::None | DmarcOutcome::NotApplied, _) => Dmarc::Other,
+        }
+    }
+}
+
 /// The DMARC policy that a domain publishes for a message: the value of the
 /// policy tag that applied, and the test mode (ACT-008).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +49,20 @@ pub struct PublishedPolicy {
 }
 
 impl PublishedPolicy {
+    /// Reads the policy of a result, or gives `None` when it isn't known.
+    fn read(result: &DmarcResult) -> Option<PublishedPolicy> {
+        let policy = match &result.policy_tag {
+            PolicyTag::Applied { value, .. } => Policy::read(&value.bytes),
+            PolicyTag::InvalidTag => Policy::None,
+            // It is undetermined, or the DMARC record couldn't be read.
+            _ => return None,
+        };
+        Some(PublishedPolicy {
+            policy,
+            test_mode: result.test_mode.is_some(),
+        })
+    }
+
     /// The policy by which the verifier milter picks the action. In test mode,
     /// it is one level below the published one (ACT-008).
     fn effective(self) -> Policy {
@@ -49,6 +83,18 @@ pub enum Policy {
     Quarantine,
     /// `reject`.
     Reject,
+}
+
+impl Policy {
+    /// Reads the value of a policy tag.
+    fn read(value: &[u8]) -> Policy {
+        match value.to_ascii_lowercase().as_slice() {
+            b"quarantine" => Policy::Quarantine,
+            b"reject" => Policy::Reject,
+            // RFC 9989 §4.10.1: a value that isn't valid counts as `none`.
+            _ => Policy::None,
+        }
+    }
 }
 
 /// The operator's actions for mail from one From domain.
@@ -138,8 +184,9 @@ pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Ou
 mod tests {
     use super::{Dmarc, Policy, PublishedPolicy};
     use crate::action::tests::{NOTHING, check_all, check_settings, domain, operator};
-    use crate::action::{Outcome, Results};
+    use crate::action::{Outcome, Results, checked};
     use crate::settings::{Action, Actions};
+    use assaytrum::{CheckOptions, DkimSource, DmarcMode, Kind};
 
     /// Checks the decision for a message that only DMARC has an outcome for.
     #[track_caller]
@@ -162,23 +209,75 @@ mod tests {
         PublishedPolicy { policy, test_mode }
     }
 
+    /// The result of DMARC for a message with these From fields. SPF is the
+    /// only other check, and `sender.test` has these records for the two.
+    fn read(options: CheckOptions, from: &[&str], spf: &str, tags: &str) -> Dmarc {
+        let mut message = String::new();
+        for domain in from {
+            message += &format!("From: alice@{domain}\r\n");
+        }
+        message += "\r\nHi.\r\n";
+        let zone = format!(
+            "news.sender.test. A 198.51.100.1\n\
+             sender.test. TXT \"v=spf1 {spf}\"\n\
+             _dmarc.sender.test. TXT \"v=DMARC1; {tags}\"\n"
+        );
+        Dmarc::from(&checked::check(options, &message, &zone))
+    }
+
+    /// The options of such a check.
+    fn options(questions: u32) -> CheckOptions {
+        let mut options = checked::options(&[Kind::SpfMailFrom, Kind::Dmarc], questions);
+        options.dmarc_dkim = DkimSource::Absent;
+        options
+    }
+
+    #[test]
+    fn action_002_accepts_a_message_that_dmarc_doesnt_fail() {
+        let actions = on_dmarc(Action::Reject, Action::Reject);
+        let cases: [(&[&str], &str); 3] = [
+            (&["sender.test"], "+all"),
+            (&["other.test"], "-all"),
+            (&[], "-all"),
+        ];
+        for (from, spf) in cases {
+            let dmarc = read(options(512), from, spf, "p=reject");
+            check(dmarc, &actions, "accept", &[]);
+        }
+    }
+
     #[test]
     fn action_030_takes_the_action_for_the_policy() {
         let actions = on_dmarc(Action::Quarantine, Action::Reject);
-        let outcomes = [Outcome::DmarcFail];
-        let fail = Dmarc::Fail(published(Policy::Reject, false));
-        check(fail, &actions, "550 5.7.1", &outcomes);
-        let fail = Dmarc::Fail(published(Policy::Quarantine, false));
-        check(fail, &actions, "quarantine", &outcomes);
+        let (own, sub, missing) = ("sender.test", "news.sender.test", "no.sender.test");
+        let cases = [
+            (own, "p=reject", "550 5.7.1"),
+            (sub, "p=none; sp=reject", "550 5.7.1"),
+            (missing, "p=none; np=reject", "550 5.7.1"),
+            (own, "p=Reject", "550 5.7.1"),
+            (own, "p=quarantine", "quarantine"),
+            (sub, "p=none; sp=quarantine", "quarantine"),
+            (missing, "p=none; np=quarantine", "quarantine"),
+        ];
+        for (from, tags, decision) in cases {
+            let dmarc = read(options(512), &[from], "-all", tags);
+            check(dmarc, &actions, decision, &[Outcome::DmarcFail]);
+        }
     }
 
     #[test]
     fn action_031_lowers_the_policy_in_test_mode() {
         let actions = on_dmarc(Action::Quarantine, Action::Reject);
-        let fail = Dmarc::Fail(published(Policy::Reject, true));
-        check(fail, &actions, "quarantine", &[Outcome::DmarcFail]);
-        let fail = Dmarc::Fail(published(Policy::Quarantine, true));
-        check(fail, &actions, "accept", &[]);
+        for (mode, tag) in [(DmarcMode::Rfc9989, "t=y"), (DmarcMode::Rfc7489, "pct=0")] {
+            let mut options = options(512);
+            options.dmarc_mode = mode;
+            let tags = format!("p=reject; {tag}");
+            let dmarc = read(options.clone(), &["sender.test"], "-all", &tags);
+            check(dmarc, &actions, "quarantine", &[Outcome::DmarcFail]);
+            let tags = format!("p=quarantine; {tag}");
+            let dmarc = read(options, &["sender.test"], "-all", &tags);
+            check(dmarc, &actions, "accept", &[]);
+        }
     }
 
     #[test]
@@ -191,10 +290,21 @@ mod tests {
     #[test]
     fn action_033_has_no_outcome_under_the_policy_none() {
         let actions = on_dmarc(Action::Reject, Action::Reject);
-        for test_mode in [false, true] {
-            let fail = Dmarc::Fail(published(Policy::None, test_mode));
-            check(fail, &actions, "accept", &[]);
+        for tags in ["p=none", "p=none; t=y", "p=other; rua=mailto:a@sender.test"] {
+            let dmarc = read(options(512), &["sender.test"], "-all", tags);
+            assert!(matches!(dmarc, Dmarc::Fail(_)), "{dmarc:?}");
+            check(dmarc, &actions, "accept", &[]);
         }
+    }
+
+    #[test]
+    fn action_034_reads_threat_and_permerror() {
+        let from = ["sender.test", "void.test"];
+        let dmarc = read(options(512), &from, "-all", "p=reject");
+        assert_eq!(dmarc, Dmarc::Threat);
+        // SPF and the record of the subdomain need the two questions.
+        let dmarc = read(options(2), &["news.sender.test"], "-all", "p=reject");
+        assert_eq!(dmarc, Dmarc::Permerror);
     }
 
     /// Checks the decision on `threat` and on `permerror`.
@@ -313,6 +423,22 @@ mod tests {
             let actions = on_dmarc(*quarantine, *reject);
             let outcomes = [Outcome::DmarcTemperror];
             check(Dmarc::Temperror(policy), &actions, decision, &outcomes);
+        }
+    }
+
+    #[test]
+    fn action_082_to_084_read_temperror_with_its_policy() {
+        let spf = "a:timeout.test -all";
+        let from = ["sender.test"];
+        let policy = published(Policy::Reject, false);
+        let dmarc = read(options(512), &from, spf, "p=reject");
+        assert_eq!(dmarc, Dmarc::Temperror(Some(policy)));
+        let policy = published(Policy::Reject, true);
+        let dmarc = read(options(512), &from, spf, "p=reject; t=y");
+        assert_eq!(dmarc, Dmarc::Temperror(Some(policy)));
+        for from in ["timeout.sender.test", "timeout.test"] {
+            let dmarc = read(options(512), &[from], "-all", "p=none; np=reject");
+            assert_eq!(dmarc, Dmarc::Temperror(None));
         }
     }
 

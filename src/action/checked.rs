@@ -2,7 +2,7 @@
 
 use assaytrum::{
     Answer, Check, CheckOptions, CheckResults, DocumentLimits, Envelope, Kind, PastedRecords,
-    Request, SnapshotResolver, VerificationTime,
+    Question, Request, SnapshotResolver, SuffixAnswer, VerificationTime,
 };
 
 /// The options of a check with these kinds, and with a limit for its DNS
@@ -15,8 +15,8 @@ pub(super) fn options(kinds: &[Kind], questions: u32) -> CheckOptions {
 }
 
 /// Runs a check of a message from `alice@sender.test` that `mail.sender.test`
-/// sends. DNS has these `records`, and `timeout.test` gives no answer.
-pub(super) fn check(options: CheckOptions, records: &str) -> CheckResults {
+/// sends. SPF alone takes no `message`. DNS has these `records`.
+pub(super) fn check(options: CheckOptions, message: &str, records: &str) -> CheckResults {
     let records = PastedRecords::parse(records, &DocumentLimits::default()).unwrap();
     let resolver = SnapshotResolver::new(records);
     let mut envelope = Envelope::default();
@@ -25,20 +25,37 @@ pub(super) fn check(options: CheckOptions, records: &str) -> CheckResults {
     envelope.mail_from = Some(b"<alice@sender.test>".to_vec());
     let mut check = Check::new(options).unwrap();
     check.envelope(envelope).unwrap();
+    if !message.is_empty() {
+        check.whole_message(message.as_bytes()).unwrap();
+    }
     loop {
         let requests = check.take_requests();
         if requests.is_empty() {
             return check.take_results().unwrap();
         }
         for request in requests {
-            let Request::Question(question) = request else {
-                panic!("{request:?}");
-            };
-            let answer = match question.name.as_slice() {
-                b"timeout.test" => Answer::TemporaryFailure(None),
-                _ => resolver.answer(&question),
-            };
-            check.answer(question.id, answer).unwrap();
+            match request {
+                Request::Question(question) => {
+                    let answer = dns_answer(&resolver, &question);
+                    check.answer(question.id, answer).unwrap();
+                }
+                Request::Suffix(question) => {
+                    let (labels, list) = (1, None);
+                    let answer = SuffixAnswer::Suffix { labels, list };
+                    check.answer_suffix(question.id, answer).unwrap();
+                }
+                _ => panic!("{request:?}"),
+            }
         }
+    }
+}
+
+/// The answer of DNS. Three names with the label `timeout` get none.
+fn dns_answer(resolver: &SnapshotResolver, question: &Question) -> Answer {
+    match question.name.as_slice() {
+        b"timeout.test" | b"_dmarc.timeout.test" | b"timeout.sender.test" => {
+            Answer::TemporaryFailure(None)
+        }
+        _ => resolver.answer(question),
     }
 }
