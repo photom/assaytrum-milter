@@ -105,6 +105,8 @@ flowchart TB
 
 `verifier` and `signer` know neither miltertrum nor the network. They reach DNS through assaytrum's `Resolver` trait and store entries through a trait of their own, which `dns` and `store` implement. Tests can then run a whole message through a role with prepared DNS answers and a store in memory. An exchange of the resolver or the store changes one module.
 
+CI checks that each module keeps to its layer, and that no two modules depend on each other. In the two layers below the top, it allows no outside crate except `assaytrum` and `tokio`, and nothing of `tokio` or the standard library that reaches the network.
+
 ## Folders
 
 | Path | What is there |
