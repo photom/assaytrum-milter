@@ -55,17 +55,25 @@ fn highest_signatures() -> Vec<Option<HighestSignature>> {
     signatures
 }
 
-/// Every combination of the network, the results of DKIM2, its highest
-/// signature, DMARC and the From domain.
+/// Every combination of the network, the first header line, the results of
+/// DKIM2, its highest signature, DMARC and the From domain.
 fn without_spf() -> Vec<Results> {
+    let (other, refused) = (Network::Other, Network::OtherMailRefused);
+    let origins = [
+        (other, false),
+        (refused, false),
+        (other, true),
+        (refused, true),
+    ];
     let mut signed = Vec::new();
     for highest_signature in highest_signatures() {
         for dkim2 in dkim2_results() {
-            for network in [Network::Other, Network::OtherMailRefused] {
+            for (network, first_line_folded) in origins {
                 signed.push(Results {
                     dkim2: dkim2.clone(),
                     highest_signature: highest_signature.clone(),
                     network,
+                    first_line_folded,
                     ..NOTHING
                 });
             }
@@ -162,6 +170,10 @@ fn taken(decision: &Decision) -> (Asked, Option<&Reply>) {
 fn alone(results: &Results, outcome: Outcome) -> Results {
     let results = results.clone();
     match outcome {
+        Outcome::FirstLineFolded => Results {
+            first_line_folded: results.first_line_folded,
+            ..NOTHING
+        },
         Outcome::EspRefused => Results {
             network: results.network,
             ..NOTHING
@@ -214,9 +226,9 @@ fn action_120_has_the_outcome_that_decided_first() {
         assert_eq!(taken(&picked.decision).0, first, "{results:?}");
     }
     // Eight outcomes with three actions each, three with a temporary error,
-    // which is accepted or deferred, one that always defers, and one that
-    // always rejects.
-    assert_eq!(seen.len(), 8 * 3 + 3 * 2 + 1 + 1, "{seen:?}");
+    // which is accepted or deferred, one that always defers, and two that
+    // always reject.
+    assert_eq!(seen.len(), 8 * 3 + 3 * 2 + 1 + 2, "{seen:?}");
 }
 
 #[test]
@@ -226,7 +238,7 @@ fn action_121_accepts_without_an_action_of_the_operator() {
         ..Actions::default()
     });
     for results in combinations() {
-        let refused = results.network == Network::OtherMailRefused;
+        let refused = results.network == Network::OtherMailRefused || results.first_line_folded;
         if !refused && results.users_mail != UsersMail::Unknown {
             let picked = pick(&results, &settings);
             assert_eq!(picked.decision, Decision::Accept, "{results:?}");
@@ -264,6 +276,7 @@ fn action_111_has_a_reply_of_the_right_class() {
     for (number, results) in (0..).zip(&combinations()) {
         let picked = pick(results, &operator(&actions(number)));
         let (code, class, reply) = match taken(&picked.decision) {
+            (Asked::Reject, Some(reply)) if results.first_line_folded => (550, "5.6.0", reply),
             (Asked::Reject, Some(reply)) => (550, "5.7.", reply),
             (Asked::Defer, Some(reply)) => (451, "4.", reply),
             (Asked::Quarantine | Asked::Accept, None) => continue,
