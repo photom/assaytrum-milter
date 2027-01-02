@@ -1,0 +1,107 @@
+# Clippy configuration, with the style and the size limits of assaytrum
+# (QLT-006).
+#
+# The panic lints of Cargo.toml apply outside tests only.
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+
+# wildcard_imports also covers use super::* in test modules.
+warn-on-all-wildcard-imports = true
+
+# Size limits for functions.
+too-many-lines-threshold = 80
+excessive-nesting-threshold = 4
+
+# Names of one character are denied (min_ident_chars), except clippy's default
+# list: i, j, x, y, z, w and n.
+min-ident-chars-threshold = 1
+
+# Most of the disallowed methods below take a function as an argument. The
+# milter is written in a procedural style instead: match, if let, let-else, ?,
+# and for loops. The unwrap_or methods replace a missing value with a default.
+# A match states the default instead, with the requirement or the section that
+# gives it.
+disallowed-methods = [
+    # Option
+    { path = "std::option::Option::and_then", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::filter", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::get_or_insert_with", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::inspect", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::is_none_or", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::is_some_and", reason = "use match, if let, or matches! (QLT-006)" },
+    { path = "std::option::Option::map", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::map_or", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::map_or_else", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::ok_or_else", reason = "use match or let-else (QLT-006)" },
+    { path = "std::option::Option::or_else", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::take_if", reason = "use match or if let (QLT-006)" },
+    { path = "std::option::Option::unwrap_or", reason = "use match, and cite the section that gives a default (QLT-006)" },
+    { path = "std::option::Option::unwrap_or_default", reason = "use match, and cite the section that gives a default (QLT-006)" },
+    { path = "std::option::Option::unwrap_or_else", reason = "use match or let-else (QLT-006)" },
+    # Result
+    { path = "std::result::Result::and_then", reason = "use match or ? (QLT-006)" },
+    { path = "std::result::Result::inspect", reason = "use match (QLT-006)" },
+    { path = "std::result::Result::inspect_err", reason = "use match (QLT-006)" },
+    { path = "std::result::Result::is_err_and", reason = "use match or matches! (QLT-006)" },
+    { path = "std::result::Result::is_ok_and", reason = "use match or matches! (QLT-006)" },
+    { path = "std::result::Result::map", reason = "use match or ? (QLT-006)" },
+    { path = "std::result::Result::map_err", reason = "use match, or ? with a From impl (QLT-006)" },
+    { path = "std::result::Result::map_or", reason = "use match (QLT-006)" },
+    { path = "std::result::Result::map_or_else", reason = "use match (QLT-006)" },
+    { path = "std::result::Result::or_else", reason = "use match (QLT-006)" },
+    { path = "std::result::Result::unwrap_or", reason = "use match, and turn the error into a result (QLT-006)" },
+    { path = "std::result::Result::unwrap_or_default", reason = "use match, and turn the error into a result (QLT-006)" },
+    { path = "std::result::Result::unwrap_or_else", reason = "use match or let-else (QLT-006)" },
+    # bool
+    { path = "bool::then", reason = "use if (QLT-006)" },
+    # Iterator
+    { path = "std::iter::Iterator::all", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::any", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::filter", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::filter_map", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::find", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::find_map", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::flat_map", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::fold", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::for_each", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::inspect", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::is_sorted_by", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::is_sorted_by_key", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::map", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::map_while", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::max_by", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::max_by_key", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::min_by", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::min_by_key", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::partition", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::position", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::reduce", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::rposition", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::scan", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::skip_while", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::take_while", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::try_fold", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::Iterator::try_for_each", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::DoubleEndedIterator::rfind", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::DoubleEndedIterator::rfold", reason = "use a for loop (QLT-006)" },
+    { path = "std::iter::from_fn", reason = "write an Iterator impl or a loop (QLT-006)" },
+    { path = "std::iter::repeat_with", reason = "use a loop (QLT-006)" },
+    { path = "std::iter::successors", reason = "use a loop (QLT-006)" },
+    # Collections
+    { path = "std::vec::Vec::dedup_by", reason = "use a for loop (QLT-006)" },
+    { path = "std::vec::Vec::dedup_by_key", reason = "use a for loop (QLT-006)" },
+    { path = "std::vec::Vec::retain", reason = "use a for loop (QLT-006)" },
+    { path = "std::vec::Vec::retain_mut", reason = "use a for loop (QLT-006)" },
+    { path = "std::collections::HashMap::retain", reason = "use a for loop (QLT-006)" },
+    { path = "std::collections::BTreeMap::retain", reason = "use a for loop (QLT-006)" },
+    { path = "std::collections::HashSet::retain", reason = "use a for loop (QLT-006)" },
+    { path = "std::collections::BTreeSet::retain", reason = "use a for loop (QLT-006)" },
+    { path = "std::collections::hash_map::Entry::and_modify", reason = "use match on the entry (QLT-006)" },
+    { path = "std::collections::hash_map::Entry::or_insert_with", reason = "use match on the entry (QLT-006)" },
+    { path = "std::collections::hash_map::Entry::or_insert_with_key", reason = "use match on the entry (QLT-006)" },
+    { path = "std::collections::btree_map::Entry::and_modify", reason = "use match on the entry (QLT-006)" },
+    { path = "std::collections::btree_map::Entry::or_insert_with", reason = "use match on the entry (QLT-006)" },
+    { path = "std::collections::btree_map::Entry::or_insert_with_key", reason = "use match on the entry (QLT-006)" },
+]

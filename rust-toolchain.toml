@@ -1,0 +1,6 @@
+# No Dependabot job updates this file. Set it to the current stable release by
+# hand.
+[toolchain]
+channel = "1.99"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

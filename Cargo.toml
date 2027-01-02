@@ -1,0 +1,62 @@
+[package]
+name = "assaytrum-milter"
+version = "0.1.0"
+description = "A mail filter for Postfix and Sendmail that checks SPF, DKIM, DKIM2 and DMARC, and signs with DKIM and DKIM2"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/photom/assaytrum-milter"
+# A release is a program with its packages (PKG-001, PKG-003), not a crate.
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+# The lints of assaytrum (QLT-006). They are denied, so cargo clippy fails on
+# any of them without -D warnings. They don't run in cargo build or cargo test.
+all = { level = "deny", priority = -1 }
+# No message, DNS answer, store entry or request may make the milter panic.
+# clippy.toml allows these in tests.
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+string_slice = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
+# Allocations that the code doesn't need. needless_collect and redundant_clone
+# are in the nursery group, the other two in the pedantic group, so none of
+# them comes with all.
+implicit_clone = "deny"
+needless_collect = "deny"
+needless_pass_by_value = "deny"
+redundant_clone = "deny"
+# An absent value with more than one meaning is an enum.
+option_option = "deny"
+# An exception is #[expect(lint, reason = "...")].
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+# A use declaration names each item it brings in, so the imports of a module
+# list its dependencies. Both lints are in the pedantic group. clippy.toml
+# extends wildcard_imports to use super::* in test modules.
+enum_glob_use = "deny"
+wildcard_imports = "deny"
+# clippy.toml sets the limits for the size of a function. excessive_nesting
+# comes with all, and too_many_lines is in the pedantic group.
+too_many_lines = "deny"
+# A name of one letter makes the reader guess what it holds. The lint is in
+# the restriction group, and clippy.toml sets its threshold. Clippy's default
+# list still allows i, j, x, y, z, w and n.
+min_ident_chars = "deny"
+# These lints suggest a method that takes a closure, such as map, filter,
+# find, retain, or entry().or_insert_with(). The milter writes the match or the
+# loop instead.
+manual_filter = "allow"
+manual_filter_map = "allow"
+manual_find = "allow"
+manual_find_map = "allow"
+manual_map = "allow"
+manual_retain = "allow"
+map_entry = "allow"
