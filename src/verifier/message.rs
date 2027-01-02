@@ -3,7 +3,7 @@
 use super::from_fields::FromFields;
 use super::{CheckStopped, Deletion, Deletions, FIELD_FORM, RunningCheck, users_mail};
 use crate::action::{self, Decision, Network, Picked, Results, UsersMail};
-use crate::settings::Verifier;
+use crate::settings::{Domain, Verifier};
 use assaytrum::{
     AuthenticationResults, AuthservId, CheckOptions, CheckResults, Envelope, HeaderFieldOut, Level,
     Resolver, VerificationTime,
@@ -33,6 +33,10 @@ pub struct CheckedMessage {
     pub picked: Picked,
     /// The results of assaytrum.
     pub results: CheckResults,
+    /// The From domain, or `None` when the From fields give no single one.
+    pub from_domain: Option<Domain>,
+    /// Whether the message is users' mail (OUT-002).
+    pub users_mail: UsersMail,
     /// The changes of its header fields, or `None` when the message is rejected
     /// or deferred.
     pub changes: Option<HeaderChanges>,
@@ -115,11 +119,9 @@ impl<R: Resolver + 'static> Message<R> {
             (Some(folded), _) | (None, Some(folded)) => folded,
             (None, None) => false,
         };
+        let from_domain = self.from_fields.domain()?;
         let users_mail = match &results.dkim {
-            Some(dkim) => {
-                let from_domain = self.from_fields.domain()?;
-                users_mail(dkim, from_domain.as_ref(), &self.settings.users_mail)
-            }
+            Some(dkim) => users_mail(dkim, from_domain.as_ref(), &self.settings.users_mail),
             None => UsersMail::No,
         };
         let facts = Results::new(&results, users_mail, self.network, first_line_folded);
@@ -138,6 +140,8 @@ impl<R: Resolver + 'static> Message<R> {
         Ok(CheckedMessage {
             picked,
             results,
+            from_domain,
+            users_mail,
             changes,
         })
     }
@@ -174,9 +178,11 @@ fn options(settings: &Verifier, time: VerificationTime) -> CheckOptions {
 }
 
 #[cfg(test)]
+mod every_message;
+#[cfg(test)]
 mod tests {
     use super::{CheckedMessage, Deletion, Message, options};
-    use crate::action::Outcome;
+    use crate::action::{Dmarc, Outcome, Policy, PublishedPolicy, UsersMail};
     use crate::checked::{
         TIME, dns_answer, envelope, key_record, short, sign_dkim, sign_dkim2, split,
     };
@@ -185,8 +191,9 @@ mod tests {
         FieldNames, Network, Networks, UsersMailDomains, Verifier,
     };
     use assaytrum::{
-        Answer, AuthservId, DmarcMode, DocumentLimits, EarlierBody, Envelope, FieldForm, Limits,
-        PastedRecords, Question, Resolver, Revision, SnapshotResolver, VerificationTime,
+        Answer, AuthservId, DmarcMode, DmarcReason, DocumentLimits, EarlierBody, Envelope,
+        FieldForm, Limits, PastedRecords, Question, Resolver, Revision, SnapshotResolver,
+        VerificationTime,
     };
     use std::sync::{Arc, Mutex};
 
@@ -222,7 +229,7 @@ mod tests {
     }
 
     /// The operator of the scenarios, with these actions.
-    fn operator(actions: Actions) -> Verifier {
+    pub(super) fn operator(actions: Actions) -> Verifier {
         Verifier {
             checks: Checks::new(true, true, true, Some(DmarcMode::Rfc9989)).unwrap(),
             limits: Limits::default(),
@@ -248,7 +255,7 @@ mod tests {
 
     /// The operator rejects on SPF `fail`, on DKIM2 FAIL, and on DMARC `fail`
     /// under `p=reject`.
-    fn rejecting() -> Actions {
+    pub(super) fn rejecting() -> Actions {
         Actions {
             spf_fail: Action::Reject,
             dkim2_fail: Action::Reject,
@@ -720,6 +727,40 @@ mod tests {
         ] {
             assert!(field.contains(result), "{field}");
         }
+    }
+
+    #[tokio::test]
+    async fn verifier_102_keeps_what_the_log_needs() {
+        let policy = "_dmarc.other.test. TXT \"v=DMARC1; p=reject; t=y\"\n";
+        let message = MESSAGE.replace("sender", "other");
+        let settings = operator(rejecting());
+        let (checked, _) = receive_with(policy, settings, envelope(), &message).await;
+        let CheckedMessage {
+            picked, results, ..
+        } = checked.unwrap();
+        assert_eq!(short(&picked.decision), "accept");
+        assert_eq!(picked.outcomes, [Outcome::DmarcFail]);
+        let (policy, test_mode) = (Policy::Reject, true);
+        let published = PublishedPolicy { policy, test_mode };
+        assert_eq!(Dmarc::from(&results), Dmarc::Fail(published));
+        let reason = results.dmarc.unwrap().reason;
+        assert_eq!(reason, DmarcReason::NoAlignedPass);
+    }
+
+    #[tokio::test]
+    async fn verifier_104_keeps_whose_mail_it_is() {
+        let mut settings = operator(rejecting());
+        settings.checks = Checks::new(true, true, true, None).unwrap();
+        let message = from_user("alice@void.test", "sel");
+        let (checked, _) = receive(settings.clone(), envelope(), &message).await;
+        let checked = checked.unwrap();
+        assert_eq!(checked.from_domain.unwrap().as_str(), "void.test");
+        assert_eq!(checked.users_mail, UsersMail::Yes);
+        let message = format!("From: bob@sender.test\r\n{message}");
+        let (checked, _) = receive(settings, envelope(), &message).await;
+        let checked = checked.unwrap();
+        assert!(checked.from_domain.is_none());
+        assert_eq!(checked.users_mail, UsersMail::No);
     }
 
     #[tokio::test]
