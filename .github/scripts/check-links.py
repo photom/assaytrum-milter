@@ -10,8 +10,8 @@
   requirement and no scenario is not an ID.
 - A link whose text has the ID of a requirement must lead to the section that
   defines it.
-- A test whose name begins with the prefix of scenarios, such as
-  entry_001_joins_the_three_parts, must name a scenario that is defined.
+- The name of each test must begin with the ID of a scenario that a file of
+  docs/testing defines, such as entry_001_joins_the_three_parts.
 
 Usage, at the top of the repository: python3 -I .github/scripts/check-links.py
 """
@@ -26,7 +26,9 @@ LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 HEADING = re.compile(r"#{1,6} (.*)")
 ID = re.compile(r"\b([A-Z]{3,})-(\d{3})\b")
 DEFINITION = re.compile(r"\| ([A-Z]{3,}-\d{3}) \|")
-TEST = re.compile(r"\bfn ([a-z]+)_(\d{3})_")
+TEST_ATTRIBUTE = re.compile(r"\s*#\[(?:\w+::)*test\b")
+FUNCTION = re.compile(r"\bfn (\w+)")
+TEST_NAME = re.compile(r"([a-z]+)_(\d{3})_[a-z]")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 SUFFIXES = (".md", ".rs", ".toml", ".yml", ".py")
 SKIPPED_DIRS = {".git", "target"}
@@ -143,13 +145,7 @@ def check_line(line, source, contents, homes, prefixes):
         for text, target in LINK.findall(line):
             if SCHEME.match(target) is None:
                 found.append(check_link(text, target, source, contents, homes))
-    names = []
     for prefix, number in ID.findall(line):
-        names.append((prefix, number))
-    if source.endswith(".rs"):
-        for prefix, number in TEST.findall(line):
-            names.append((prefix.upper(), number))
-    for prefix, number in names:
         name = prefix + "-" + number
         if prefix in prefixes and name not in homes:
             found.append("no requirement and no scenario has the ID " + name)
@@ -157,6 +153,28 @@ def check_line(line, source, contents, homes, prefixes):
     for problem in found:
         if problem is not None:
             problems.append(problem)
+    return problems
+
+
+def check_tests(lines, homes):
+    """Gives the line and the problem of each test whose name has no scenario."""
+    problems = []
+    is_test = False
+    for number, line in lines:
+        if TEST_ATTRIBUTE.match(line) is not None:
+            is_test = True
+            continue
+        function = FUNCTION.search(line)
+        if function is None or not is_test:
+            continue
+        is_test = False
+        name = function.group(1)
+        match = TEST_NAME.match(name)
+        home = None
+        if match is not None:
+            home = homes.get(match.group(1).upper() + "-" + match.group(2))
+        if home is None or os.path.dirname(home[0]) != SCENARIOS:
+            problems.append((number, "the name of the test has no scenario: " + name))
     return problems
 
 
@@ -172,6 +190,9 @@ def main():
     for path, lines in contents.items():
         for number, line in lines:
             for problem in check_line(line, path, contents, homes, prefixes):
+                problems.append((path, number, problem))
+        if path.endswith(".rs"):
+            for number, problem in check_tests(lines, homes):
                 problems.append((path, number, problem))
     for path, number, problem in problems:
         print(path + ":" + str(number) + ": " + problem)
