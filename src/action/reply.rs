@@ -1,0 +1,93 @@
+//! The reply to a message that is rejected or deferred (ACT-017).
+
+use super::Outcome;
+
+/// The reply to a message that is rejected or deferred. Its text names the
+/// checks behind it, and holds nothing from the message or from DNS (ACT-017).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    code: u16,
+    enhanced_code: &'static str,
+    text: String,
+}
+
+impl Reply {
+    /// The reply to a message that `outcome` rejects.
+    pub(super) fn rejected(outcome: Outcome) -> Reply {
+        let (enhanced_code, check) = code_and_check(outcome);
+        Reply {
+            code: 550,
+            enhanced_code,
+            text: format!("Message rejected because of {check}"),
+        }
+    }
+
+    /// Adds the outcome of another check that also rejects the message.
+    pub(super) fn add(&mut self, outcome: Outcome) {
+        let (_, check) = code_and_check(outcome);
+        self.enhanced_code = "5.7.26";
+        self.text.push_str(" and ");
+        self.text.push_str(check);
+    }
+
+    /// The reply to a message that `outcome` defers.
+    pub(super) fn deferred(outcome: Outcome) -> Reply {
+        let (enhanced_code, check) = code_and_check(outcome);
+        Reply {
+            code: 451,
+            enhanced_code,
+            text: format!("Temporary error in the {check} check, please try again later"),
+        }
+    }
+
+    /// The reply code.
+    pub fn code(&self) -> u16 {
+        self.code
+    }
+
+    /// The enhanced status code (RFC 3463).
+    pub fn enhanced_code(&self) -> &'static str {
+        self.enhanced_code
+    }
+
+    /// The text after the two codes, in one line of printable ASCII.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+/// The enhanced status code of a reply for `outcome`, and the check that the
+/// text names (ACT-004, ACT-017).
+fn code_and_check(outcome: Outcome) -> (&'static str, &'static str) {
+    match outcome {
+        Outcome::SpfFail => ("5.7.23", "SPF"),
+        Outcome::Dkim2Fail | Outcome::Dkim2Permerror => ("5.7.20", "DKIM2"),
+        Outcome::Dkim2Temperror => ("4.7.5", "DKIM2"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reply;
+    use crate::action::Outcome;
+
+    #[test]
+    fn action_110_names_the_checks_and_nothing_else() {
+        let rejected: [(&[Outcome], &str); 4] = [
+            (&[Outcome::SpfFail], "SPF"),
+            (&[Outcome::Dkim2Fail], "DKIM2"),
+            (&[Outcome::Dkim2Permerror], "DKIM2"),
+            (&[Outcome::SpfFail, Outcome::Dkim2Fail], "SPF and DKIM2"),
+        ];
+        for (outcomes, checks) in rejected {
+            let mut reply = Reply::rejected(outcomes[0]);
+            for outcome in &outcomes[1..] {
+                reply.add(*outcome);
+            }
+            let text = format!("Message rejected because of {checks}");
+            assert_eq!(reply.text(), text);
+        }
+        let text = "Temporary error in the DKIM2 check, please try again later";
+        assert_eq!(Reply::deferred(Outcome::Dkim2Temperror).text(), text);
+    }
+}

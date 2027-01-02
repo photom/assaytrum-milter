@@ -5,7 +5,9 @@
 // disallowed methods of clippy.toml have no exceptions (QLT-006).
 #![forbid(clippy::disallowed_methods)]
 
+pub mod action;
 pub mod entry;
+pub mod settings;
 
 #[cfg(test)]
 mod random;
