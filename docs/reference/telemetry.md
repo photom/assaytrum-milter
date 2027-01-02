@@ -126,6 +126,7 @@ The fields with domains hold only domain names, in small letters and with A-labe
 | `dmarc_temperror` | DMARC `temperror` | Verifier milter | ACT-007 |
 | `dmarc_threat`, `dmarc_permerror` | DMARC `threat` or `permerror` | Verifier milter | ACT-010 |
 | `users_mail_unknown` | A temporary error hides whether the message is users' mail | Verifier milter | OUT-003 |
+| `first_line_folded` | The header section begins with a space or a tab | Verifier milter | ACT-016 |
 | `esp_refused` | A message from a network of a cloud ESP that is neither users' mail nor under an arrangement | Verifier milter | OUT-006 |
 | `store_failed` | The store couldn't be written or read | Both | STO-007, STO-008 |
 | `no_selected_key` | The signing domain has no selected key | Signer milter | ROT-010 |

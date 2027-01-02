@@ -3,11 +3,12 @@
 - A relative link in a Markdown document must name a file that exists, and its
   anchor, if any, must name a heading of that file as GitHub renders it. Other
   links are not checked.
-- Each requirement and each scenario has one row that defines it, in
-  docs/reference/requirements.md or in a file of docs/testing.
-- A requirement or a scenario that a document, a source file or a settings
-  file names must be defined. A name that begins with the prefix of no
-  requirement and no scenario is not an ID.
+- Each requirement, threat and scenario has one row that defines it, in
+  docs/reference/requirements.md, in docs/reference/threat-model.md or in a file
+  of docs/testing.
+- An ID of one of them that a document, a source file or a settings file names
+  must be defined. A name that begins with the prefix of none of them is not an
+  ID.
 - A link whose text has the ID of a requirement must lead to the section that
   defines it.
 - A test whose name begins with the prefix of scenarios, such as
@@ -21,6 +22,7 @@ import re
 import sys
 
 REQUIREMENTS = os.path.join("docs", "reference", "requirements.md")
+THREATS = os.path.join("docs", "reference", "threat-model.md")
 SCENARIOS = os.path.join("docs", "testing")
 LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 HEADING = re.compile(r"#{1,6} (.*)")
@@ -107,7 +109,7 @@ def collect_ids(contents, problems):
     """Gives the home of each ID: its file and the anchor of its section."""
     homes = {}
     for path, lines in contents.items():
-        if path != REQUIREMENTS and os.path.dirname(path) != SCENARIOS:
+        if path not in (REQUIREMENTS, THREATS) and os.path.dirname(path) != SCENARIOS:
             continue
         for number, name, anchor in definitions(lines):
             if name in homes:
@@ -152,7 +154,7 @@ def check_line(line, source, contents, homes, prefixes):
     for prefix, number in names:
         name = prefix + "-" + number
         if prefix in prefixes and name not in homes:
-            found.append("no requirement and no scenario has the ID " + name)
+            found.append("no requirement, threat or scenario has the ID " + name)
     problems = []
     for problem in found:
         if problem is not None:

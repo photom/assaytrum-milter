@@ -32,6 +32,8 @@ These rules apply to every task in this repository.
 - Match the sophistication of the approach to the size of the task.
 - Check the output or logs to confirm each command did what you expected.
 - Follow test-driven development (see the canon-tdd skill).
+- Design and write the code with Domain-Driven Design, Clean Architecture and SOLID (see the design-master skill).
+- Review a change before you push it. After you have opened the pull request, review all of it again.
 - Apply the humanizer and stop-slop skills whenever you write or revise prose: skills, documentation, README files, commit messages, and PR descriptions. Keep code, identifiers, commands, and technical meaning unchanged.
 
 ## Specifications
