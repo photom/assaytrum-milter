@@ -373,6 +373,6 @@ The milter starts in these cases, but writes a warning to the log:
 
 A reload applies a changed file (CFG-003). `log.format` and the tables `[metrics]` and `[key_api]` need a restart, because the milter sets up its log, its metrics and the key API only once. A reload reads the token file again, so the token can change without a restart.
 
-The key API never changes the configuration file, and a reload never changes the keys that came through the API. They stay in the key directory when the file no longer names their signing domain, or when its `keys_from` changes to `"file"`. When the domain takes its keys from the API again, the old selection holds.
+The key API never changes the configuration file, and a reload never changes the keys that came through the API. They stay in the key directory when the file no longer names their signing domain, or when its `keys_from` changes to `"file"`. When the domain takes its keys from the API again, the old selection holds. To delete these keys, stop the milter and delete the key directory. The rotation system then has to add and select the keys of the other domains again.
 
 When a name in `[field_names]` changes, some messages can still be between the two milters with a field of the old name. The signer milter doesn't recognize this field. Without its Assaytrum ID, the message gets no next DKIM2 signature (SIG-008), and a mark under the old name doesn't count (SIG-028). The message also leaves with the old field.
