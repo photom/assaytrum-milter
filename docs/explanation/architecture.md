@@ -331,7 +331,7 @@ A role returns a decision or an error, and `milter` turns each error into a 451 
 | Error | Verifier milter | Signer milter |
 |---|---|---|
 | DNS gives no answer | Temporary error of the check (ACT-004, ACT-007, ACT-014) | Asks no DNS question for a message |
-| A limit of assaytrum is reached | The action for SPF `fail`, DMARC `threat` or DKIM2 PERMERROR (ACT-001, ACT-010, ACT-015) | The message goes on without the signature (SIG-008) |
+| A limit of assaytrum is reached | The action for SPF `fail`, DMARC `fail` or `threat`, or DKIM2 PERMERROR (ACT-001, ACT-010, ACT-015) | The message goes on without the signature (SIG-008) |
 | The store can't be reached | 451, or no store entry (STO-007) | 451, only for a message that needs the next signature (ORG-011, STO-008) |
 | The disk for temporary files is full | 451, or no store entry (STO-007) | 451 (FAI-001) |
 | The signing domain has no selected key | Makes no signature | 451 (ROT-010) |

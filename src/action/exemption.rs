@@ -231,7 +231,11 @@ mod tests {
             let results = from_user(UsersMail::Yes, spf, Dkim2::Other, Dmarc::Other);
             check(&results, &strict(), "accept", &[]);
         }
-        for dmarc in [ALL_FAIL.dmarc, Dmarc::Temperror(None), Dmarc::Permerror] {
+        for dmarc in [
+            ALL_FAIL.dmarc,
+            Dmarc::Temperror(None),
+            Dmarc::Permerror(None),
+        ] {
             let results = from_user(UsersMail::Yes, Spf::Other, Dkim2::Other, dmarc);
             check(&results, &strict(), "accept", &[]);
         }

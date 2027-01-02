@@ -28,13 +28,15 @@ fn dkim2_results() -> Vec<Dkim2> {
 
 /// Each result of DMARC.
 fn dmarc_results() -> Vec<Dmarc> {
-    let mut results = vec![Dmarc::Other, Dmarc::Permerror, Dmarc::Threat];
+    let mut results = vec![Dmarc::Other, Dmarc::Threat];
     results.push(Dmarc::Temperror(None));
+    results.push(Dmarc::Permerror(None));
     for policy in [Policy::None, Policy::Quarantine, Policy::Reject] {
         for test_mode in [false, true] {
             let published = PublishedPolicy { policy, test_mode };
             results.push(Dmarc::Fail(published));
             results.push(Dmarc::Temperror(Some(published)));
+            results.push(Dmarc::Permerror(Some(published)));
         }
     }
     results

@@ -186,11 +186,11 @@ The keys in `[verifier.actions]` take `"accept"`, `"quarantine"` or `"reject"` (
 | `dkim2_fail` | `"accept"` | DKIM2 FAIL | ACT-001 |
 | `dkim2_permerror` | `"accept"` | DKIM2 PERMERROR | ACT-001 |
 | `dkim2_untrusted_localpass` | `"accept"` | An untrusted LOCALPASS | ACT-005 |
-| `dmarc_quarantine` | `"accept"` | DMARC `fail` under the effective policy `quarantine` | ACT-001, ACT-008 |
-| `dmarc_reject` | `"accept"` | DMARC `fail` under the effective policy `reject`. The value `"reject"` departs from RFC 9989 §7.4 | ACT-001, ACT-003, ACT-008 |
-| `dmarc_threat` | The value of `dmarc_reject` | DMARC `threat` and `permerror` | ACT-010 |
+| `dmarc_quarantine` | `"accept"` | DMARC `fail` under the effective policy `quarantine`, and a `permerror` under it | ACT-001, ACT-008, ACT-010 |
+| `dmarc_reject` | `"accept"` | DMARC `fail` under the effective policy `reject`, and a `permerror` under it. The value `"reject"` departs from RFC 9989 §7.4 | ACT-001, ACT-003, ACT-008, ACT-010 |
+| `dmarc_threat` | The value of `dmarc_reject` | DMARC `threat`, and a `permerror` without a known policy | ACT-010 |
 | `own_dmarc_quarantine` | The value of `dmarc_quarantine` | As `dmarc_quarantine`, for the operator's own domains | ACT-013 |
-| `own_dmarc_reject` | The value of `dmarc_reject` | As `dmarc_reject`, for the operator's own domains. When it is set, it also decides on `permerror` for them, in place of `dmarc_threat` | ACT-010, ACT-013 |
+| `own_dmarc_reject` | The value of `dmarc_reject` | As `dmarc_reject`, for the operator's own domains. When it is set, it also decides on a `permerror` without a known policy for them, in place of `dmarc_threat` | ACT-010, ACT-013 |
 
 One more key in this table has other values:
 
@@ -275,7 +275,7 @@ The table `[limits]` takes the limits of the milter. The [requirements](requirem
 | Size | `store_entry_size` (LIM-001), `compare_memory` (LIM-003), `added_field_size` (LIM-011), `message_memory` (LIM-023) |
 | Number | `dns_cache_count` (LIM-007), `store_retry_count` (LIM-009), `recipient_count` (LIM-010), `max_connections` (LIM-014), `dns_lookup_count` (LIM-019) |
 
-The table `[assaytrum_limits]` takes the [limits of assaytrum](https://github.com/photom/assaytrum/blob/main/docs/reference/design/limits.md#limits-of-a-check-or-a-signing) under the names of that page. They are numbers, also those in octets. An operator that raises the number of signatures or of Message-Instance fields may also have to raise `dns_question_count` ([Limits that depend on each other](#limits-that-depend-on-each-other)).
+The table `[assaytrum_limits]` takes the [limits of assaytrum](https://github.com/photom/assaytrum/blob/main/docs/reference/design/limits.md#limits-of-a-check-or-a-signing) under the names of that page. They are numbers, also those in octets. An operator that raises the number of signatures or of Message-Instance fields may also have to raise `dns_question_count` ([Rules for limits](#rules-for-limits)).
 
 miltertrum has more settings, such as the timeouts of a connection. The milter uses their defaults, and the file has no keys for them.
 
@@ -350,13 +350,14 @@ For a signing domain with `"api"` in `keys_from`, these rules look at the select
 | The two names in `[field_names]` differ | The milter couldn't tell the two fields apart |
 | `header_fields` holds neither of the names in `[field_names]` | The signer milter deletes these fields (ORG-006, SIG-030) |
 
-### Limits that depend on each other
+### Rules for limits
 
 | Rule | Reason |
 |---|---|
 | `recipient_count` is at most `rcpt_to_count` and at most `rt_entry_count` of assaytrum | assaytrum refuses more recipients than these limits |
 | `header_field_size` is at most `header_section_size` | [Rule of assaytrum](https://github.com/photom/assaytrum/blob/main/docs/reference/design/limits.md#rules-between-limits) |
 | `dns_question_count` is at least 252 + 9 × `dkim_signature_count` + `dkim2_sig_set_count` + `message_instance_count` | So many [questions](https://github.com/photom/assaytrum/blob/main/docs/reference/design/limits.md#dns-questions-within-the-default-limits) can one message need. With fewer, a sender can use them up before SPF and DMARC get theirs (ACT-010, ACT-015) |
+| `spf_void_lookup_count` is at least 2 | A void lookup is a DNS question with an empty answer, or for a name that doesn't exist. RFC 7208 §4.6.4 says that SPF implementations SHOULD limit them to two. With a lower limit, SPF gives `permerror` for some correct SPF records. This result counts as a broken record (ACT-015), so the milter would accept a forged message from such a domain, also when the operator rejects on SPF `fail` |
 | `dns_query_time` is less than `dns_time` | The first try would otherwise take the whole time, and no other server would be asked |
 | `message_time` is more than `dns_time` + `store_time` × (1 + `store_retry_count`) | The milter would otherwise defer a message when DNS or the store fails, also when the operator has chosen to accept it (ACT-004, STO-007) |
 
