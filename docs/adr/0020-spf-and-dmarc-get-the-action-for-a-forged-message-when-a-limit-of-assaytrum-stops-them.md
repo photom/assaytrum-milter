@@ -1,6 +1,6 @@
 # ADR 0020: SPF and DMARC get the action for a forged message when a limit of assaytrum stops them
 
-- Status: Accepted
+- Status: Superseded by ADR 0047
 - Date: 2026-12-29
 - Affects: ACT-001, ACT-010, ACT-015 and OUT-005
 

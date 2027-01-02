@@ -23,7 +23,7 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0017](0017-only-the-highest-dkim2-signature-can-turn-off-the-actions-for-spf-and-dmarc.md) | Only the highest DKIM2 signature can turn off the actions for SPF and DMARC | Accepted |
 | [0018](0018-the-verifier-milter-defers-a-message-when-a-temporary-error-hides-a-result-that-matters.md) | The verifier milter defers a message when a temporary error hides a result that matters | Accepted |
 | [0019](0019-the-milter-reads-the-public-suffix-list-with-its-own-code.md) | The milter reads the Public Suffix List with its own code | Accepted |
-| [0020](0020-spf-and-dmarc-get-the-action-for-a-forged-message-when-a-limit-of-assaytrum-stops-them.md) | SPF and DMARC get the action for a forged message when a limit of assaytrum stops them | Accepted |
+| [0020](0020-spf-and-dmarc-get-the-action-for-a-forged-message-when-a-limit-of-assaytrum-stops-them.md) | SPF and DMARC get the action for a forged message when a limit of assaytrum stops them | Superseded by ADR 0047 |
 | [0021](0021-a-listener-has-only-its-address-role-mail-type-and-mta-id-and-all-other-settings-belong-to-a-role-or-the-process.md) | A listener has only its address, role, mail type and MTA-ID, and all other settings belong to a role or the process | Accepted |
 | [0022](0022-each-release-contains-a-copy-of-the-public-suffix-list.md) | Each release contains a copy of the Public Suffix List | Accepted |
 | [0023](0023-settings-that-both-roles-need-are-in-shared-tables.md) | Settings that both roles need are in shared tables | Accepted |
@@ -50,6 +50,7 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0044](0044-a-rejected-message-gets-the-enhanced-status-code-of-the-check-that-failed-and-a-fixed-text.md) | A rejected message gets the enhanced status code of the check that failed, and a fixed text | Accepted |
 | [0045](0045-the-verifier-milter-defers-a-message-while-a-temporary-error-hides-that-the-actions-for-spf-and-dmarc-dont-apply.md) | The verifier milter defers a message while a temporary error hides that the actions for SPF and DMARC don't apply | Accepted |
 | [0046](0046-the-refusal-of-other-mail-from-a-cloud-esp-has-the-code-5-7-1-and-comes-before-the-results-of-the-checks.md) | The refusal of other mail from a cloud ESP has the code 5.7.1 and comes before the results of the checks | Accepted |
+| [0047](0047-spf-and-dmarc-count-as-failed-when-a-limit-of-assaytrum-stops-them.md) | SPF and DMARC count as failed when a limit of assaytrum stops them | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.

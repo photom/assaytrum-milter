@@ -11,8 +11,8 @@ pub enum Dmarc {
     Fail(PublishedPolicy),
     /// `temperror`, under this policy, or `None` when it isn't known (ACT-007).
     Temperror(Option<PublishedPolicy>),
-    /// `permerror`.
-    Permerror,
+    /// `permerror`, under this policy, or `None` when it isn't known (ACT-010).
+    Permerror(Option<PublishedPolicy>),
     /// `threat`.
     Threat,
     /// A result without an outcome, or the check is turned off.
@@ -31,7 +31,7 @@ impl From<&CheckResults> for Dmarc {
             (DmarcOutcome::Fail | DmarcOutcome::Temperror, published) => {
                 Dmarc::Temperror(published)
             }
-            (DmarcOutcome::Permerror, _) => Dmarc::Permerror,
+            (DmarcOutcome::Permerror, published) => Dmarc::Permerror(published),
             (DmarcOutcome::Threat, _) => Dmarc::Threat,
             (DmarcOutcome::Pass | DmarcOutcome::None | DmarcOutcome::NotApplied, _) => Dmarc::Other,
         }
@@ -115,8 +115,8 @@ struct SenderActions {
     quarantine: Action,
     /// For `fail` under the effective policy `reject`.
     reject: Action,
-    /// For `permerror`.
-    permerror: Action,
+    /// For `permerror` when the policy isn't known.
+    unknown_policy: Action,
 }
 
 impl SenderActions {
@@ -127,7 +127,7 @@ impl SenderActions {
         let mut actions = SenderActions {
             quarantine: set.dmarc_quarantine,
             reject: set.dmarc_reject,
-            permerror: on_threat(set),
+            unknown_policy: on_threat(set),
         };
         let own = match from_domain {
             Some(domain) => settings.signing_domains.cover(domain),
@@ -141,12 +141,13 @@ impl SenderActions {
         }
         if let Some(action) = set.own_dmarc_reject {
             actions.reject = action;
-            actions.permerror = action;
+            actions.unknown_policy = action;
         }
         actions
     }
 
-    /// The action for `fail` under an effective policy.
+    /// The action for `fail` under an effective policy, which a `permerror`
+    /// with this policy gets too (ACT-010).
     fn on_policy(&self, policy: Policy) -> Action {
         match policy {
             // ACT-008: under this policy, DMARC is no reason for another action.
@@ -187,7 +188,11 @@ pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Ou
             let asked = on_threat(&settings.actions).into();
             Some((asked, Outcome::DmarcThreat))
         }
-        Dmarc::Permerror => Some((actions.permerror.into(), Outcome::DmarcPermerror)),
+        Dmarc::Permerror(Some(published)) => {
+            let action = actions.on_policy(published.effective());
+            Some((action.into(), Outcome::DmarcPermerror))
+        }
+        Dmarc::Permerror(None) => Some((actions.unknown_policy.into(), Outcome::DmarcPermerror)),
         Dmarc::Other => None,
     }
 }
@@ -316,15 +321,15 @@ mod tests {
         assert_eq!(dmarc, Dmarc::Threat);
         // SPF and the record of the subdomain need the two questions.
         let dmarc = read(options(2), &["news.sender.test"], "-all", "p=reject");
-        assert_eq!(dmarc, Dmarc::Permerror);
+        assert_eq!(dmarc, Dmarc::Permerror(None));
     }
 
-    /// Checks the decision on `threat` and on `permerror`.
+    /// Checks the decision on `threat`, and on `permerror` without a policy.
     #[track_caller]
     fn check_threat(actions: &Actions, decision: &str) {
         check(Dmarc::Threat, actions, decision, &[Outcome::DmarcThreat]);
         let outcomes = [Outcome::DmarcPermerror];
-        check(Dmarc::Permerror, actions, decision, &outcomes);
+        check(Dmarc::Permerror(None), actions, decision, &outcomes);
     }
 
     #[test]
@@ -338,6 +343,57 @@ mod tests {
         let mut actions = on_dmarc(Action::Accept, Action::Reject);
         actions.dmarc_threat = Some(Action::Quarantine);
         check_threat(&actions, "quarantine");
+    }
+
+    #[test]
+    fn action_036_takes_the_action_for_fail_under_a_known_policy() {
+        let actions = on_dmarc(Action::Quarantine, Action::Reject);
+        let cases = [
+            (Policy::Reject, false, "550 5.7.1"),
+            (Policy::Reject, true, "quarantine"),
+            (Policy::Quarantine, false, "quarantine"),
+            (Policy::Quarantine, true, "accept"),
+            // An invalid policy tag counts as `none` too.
+            (Policy::None, false, "accept"),
+        ];
+        for (policy, test_mode, decision) in cases {
+            let error = Dmarc::Permerror(Some(published(policy, test_mode)));
+            check(error, &actions, decision, &[Outcome::DmarcPermerror]);
+        }
+    }
+
+    /// The policy of each `permerror` that a message from this domain gets while
+    /// the check has too few DNS questions. SPF passes for `sender.test`.
+    fn policies_at_the_limit(from: &str) -> Vec<Option<PublishedPolicy>> {
+        let zone = "sender.test. TXT \"v=spf1 +all\"\n\
+             news.sender.test. A 198.51.100.1\n\
+             _dmarc.news.sender.test. TXT \"v=DMARC1; p=reject; t=y\"\n\
+             _dmarc.sender.test. TXT \"v=DMARC1; p=none; sp=quarantine; np=reject\"\n";
+        let message = format!("From: alice@{from}\r\n\r\nHi.\r\n");
+        let mut policies = Vec::new();
+        for questions in 1..=20 {
+            let results = checked::check(options(questions), &message, zone);
+            if let Dmarc::Permerror(policy) = Dmarc::from(&results) {
+                policies.push(policy);
+            }
+        }
+        policies
+    }
+
+    #[test]
+    fn action_037_knows_no_wrong_policy_at_a_limit() {
+        let right = Some(published(Policy::Reject, true));
+        let policies = policies_at_the_limit("news.sender.test");
+        assert!(policies.contains(&right) && policies.contains(&None));
+        for policy in policies {
+            assert!(policy.is_none() || policy == right, "{policy:?}");
+        }
+        let right = Some(published(Policy::Reject, false));
+        let policies = policies_at_the_limit("no.sender.test");
+        assert!(policies.contains(&None));
+        for policy in policies {
+            assert!(policy.is_none() || policy == right, "{policy:?}");
+        }
     }
 
     /// Checks the decision for mail from each of `senders`, and its outcome.
@@ -411,7 +467,7 @@ mod tests {
         let mut actions = on_own(None, Some(Action::Reject));
         actions.dmarc_threat = Some(Action::Quarantine);
         let senders = [("void.test", "550 5.7.1"), ("sender.test", "quarantine")];
-        let error = Dmarc::Permerror;
+        let error = Dmarc::Permerror(None);
         check_senders(error, &actions, &senders, Outcome::DmarcPermerror);
         // Without a From domain.
         check_threat(&actions, "quarantine");
@@ -424,7 +480,16 @@ mod tests {
         let mut actions = on_dmarc(Action::Accept, Action::Quarantine);
         actions.dmarc_threat = Some(Action::Reject);
         let senders = [("void.test", "550 5.7.1")];
-        let error = Dmarc::Permerror;
+        let error = Dmarc::Permerror(None);
+        check_senders(error, &actions, &senders, Outcome::DmarcPermerror);
+    }
+
+    #[test]
+    fn action_045_takes_the_action_for_own_domains_under_a_known_policy() {
+        let mut actions = on_own(Some(Action::Quarantine), None);
+        actions.dmarc_threat = Some(Action::Reject);
+        let senders = [("void.test", "quarantine"), ("sender.test", "accept")];
+        let error = Dmarc::Permerror(Some(published(Policy::Quarantine, false)));
         check_senders(error, &actions, &senders, Outcome::DmarcPermerror);
     }
 
