@@ -16,6 +16,7 @@ Each [module](../explanation/architecture.md#modules) has a file of its own, whi
 |---|---|---|
 | [action.md](action.md) | `action`: the action for a message, and the reply | `ACTION` |
 | [entry.md](entry.md) | `entry`: the Assaytrum ID and the format of a store entry | `ENTRY` |
+| [kept.md](kept.md) | `kept`: a kept message, in memory or in a temporary file | `KEPT` |
 | [telemetry.md](telemetry.md) | `telemetry`: the log and the metrics | `TELEMETRY` |
 | [verifier.md](verifier.md) | `verifier`: the checks on a message, its store entry and its header fields | `VERIFIER` |
 
