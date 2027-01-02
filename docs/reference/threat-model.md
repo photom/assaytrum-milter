@@ -105,6 +105,7 @@ Each ID begins with THM, because THR-001 and the others with THR are the threats
 | THM-006 | A message has a body that its From domain never signed, under a null body recipe | LOCALPASS never counts as a pass. The operator names the signing domains that it trusts | ACT-005 |
 | THM-007 | Somebody changes a message that the operator has signed, records the change in a recipe and sends it back. DKIM2 then gives PASS, and could turn off the actions for SPF and DMARC | Only the highest signature can turn them off | ACT-012 |
 | THM-008 | A sender uses `nd=` to have a message accepted whose next signature is missing | The verifier milter accepts it only under an arrangement, with the domains that the operator has set for it | ACT-011 |
+| THM-009 | Nobody can tell afterwards why a message was accepted, refused or deferred | Each message leaves one entry in the log, with its results, their reasons, the policy and the action | LOG-001, ACT-006 |
 
 ### The operator's signature on the wrong message
 
@@ -121,6 +122,7 @@ Each ID begins with THM, because THR-001 and the others with THR are the threats
 | THM-018 | A program without permission adds or selects a key with the key API | The API listens only on a loopback address, asks for the token, and selects only a key that is in DNS | ROT-003, ROT-007, PRT-007 |
 | THM-019 | Somebody has stolen a private key | The operator can replace the key at once, without a restart and before the 14 days of ROT-009 have passed | ROT-002, ROT-009, CFG-003 |
 | THM-020 | Somebody sends a message with a valid signature of the operator again, to other recipients | DKIM2 signs the recipients, and its signature fails after 14 days (draft-12 §10.6, §14.3). For DKIM, the operator can set a lifetime | SIG-002, SIG-011 |
+| THM-021 | Somebody with the token changes the signing keys, and nobody notices | Each change leaves an entry in the log with the domain, the selector and the fingerprint of the key. A refused request leaves one too | LOG-004 |
 
 ### Data that reaches the wrong reader
 
@@ -140,7 +142,7 @@ Each ID begins with THM, because THR-001 and the others with THR are the threats
 |---|---|---|---|
 | THM-040 | A message is very large, or has very many fields, signatures, recipients or recipe steps | Each of these has a limit, in the milter or in assaytrum | LIM-001, LIM-003, LIM-010, LIM-011, LIM-023 |
 | THM-041 | A message, a DNS answer or a store entry makes the program crash | The code of the milter calls nothing that can panic, the parsers have fuzz targets, and an error defers only its own message | FAI-001, QLT-005, QLT-006 |
-| THM-042 | The DNS of a sender answers slowly or never | One try, one message and all lookups together have limits | LIM-005, LIM-006, LIM-019, VFY-005 |
+| THM-042 | The DNS of a sender answers slowly or never | One try, one message and all lookups together have limits, and so does the whole stage at the end of a message | LIM-004 to LIM-006, LIM-019, VFY-005 |
 | THM-043 | Somebody opens very many connections, or keeps them open | The listeners and the key API have a limit for them, and the MTA normally is the only client | LIM-014, LIM-026, PRT-005 |
 | THM-044 | Outside senders fill the store, because every message with DKIM2 PASS gets a store entry | Store entries expire, and a very large message leaves only its header fields. When the store is full, mail waits at the sending server | LIM-001, LIM-002, STO-006, STO-007 |
 | THM-045 | Outside senders fill the log | A finished message writes one entry. A failure that a sender can cause writes no warning, and each value has a maximum length | LOG-001, [rules 3, 4 and 6](telemetry.md#rules) |
