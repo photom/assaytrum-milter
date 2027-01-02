@@ -19,6 +19,7 @@
 
 - [ ] Documentation in `docs/` matches the change.
 - [ ] A design decision has an ADR in `docs/adr/`.
+- [ ] Each new log entry and each new metric has a row in `docs/reference/telemetry.md`.
 - [ ] Every new test has a scenario in `docs/testing/` that names the requirement or the section it checks.
 - [ ] Email addresses and domains in tests and examples use `.test`.
 - [ ] No secrets, private keys (other than RFC example keys or keys generated in a test), or real email addresses are committed.

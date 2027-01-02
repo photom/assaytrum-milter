@@ -15,6 +15,7 @@ Each [module](../explanation/architecture.md#modules) has a file of its own, whi
 | File | Module | Prefix of the IDs |
 |---|---|---|
 | [entry.md](entry.md) | `entry`: the Assaytrum ID and the format of a store entry | `ENTRY` |
+| [telemetry.md](telemetry.md) | `telemetry`: the log and the metrics | `TELEMETRY` |
 
 ## Format
 

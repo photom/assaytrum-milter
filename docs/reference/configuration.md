@@ -171,7 +171,7 @@ The table `[field_names]` gives the names of the milter's own header fields. Bot
 
 | Key in `[verifier]` | Value | Default | Meaning | Requirement |
 |---|---|---|---|---|
-| `spf`, `dkim`, `dkim2`, `dmarc` | Switch | `true` | Runs this check | VFY-001 |
+| `spf`, `dkim`, `dkim2`, `dmarc` | Switch | `true` | Runs this check. `spf` stands for the checks of MAIL FROM and of the HELO name | VFY-001, VFY-007 |
 | `dmarc_rfc` | `9989` or `7489` | `9989` | The RFC that DMARC follows | VFY-004 |
 | `public_suffix_list_file` | Path | `/var/lib/assaytrum-milter/public_suffix_list.dat` | Where the milter saves the Public Suffix List, when DMARC follows RFC 7489 | VFY-006 |
 | `internal_networks` | List of networks | None | Mail from these addresses isn't checked | VFY-002 |
@@ -255,6 +255,8 @@ The table `[store.s3]` belongs to the type `"s3"`:
 | `allow_http` | Switch | `false` | Allows an `endpoint` that begins with `http://` | STO-004 |
 
 ## Log and metrics
+
+[Telemetry](telemetry.md) lists the log entries and the metrics.
 
 | Key | Value | Default | Meaning | Requirement |
 |---|---|---|---|---|
