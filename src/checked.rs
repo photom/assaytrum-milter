@@ -51,18 +51,24 @@ pub(crate) fn options(kinds: &[Kind], questions: u32) -> CheckOptions {
     options
 }
 
-/// Runs a check of a message from `alice@sender.test` to `bob@void.test` that
-/// `mail.sender.test` sends. SPF alone takes no `message`. DNS has these `records`.
-pub(crate) fn check(options: CheckOptions, message: &str, records: &str) -> CheckResults {
-    let records = PastedRecords::parse(records, &DocumentLimits::default()).unwrap();
-    let resolver = SnapshotResolver::new(records);
+/// The envelope of a message from `alice@sender.test` to `bob@void.test` that
+/// `mail.sender.test` sends.
+pub(crate) fn envelope() -> Envelope {
     let mut envelope = Envelope::default();
     envelope.client_ip = Some("192.0.2.1".parse().unwrap());
     envelope.helo = Some(b"mail.sender.test".to_vec());
     envelope.mail_from = Some(b"<alice@sender.test>".to_vec());
     envelope.rcpt_to = vec![b"<bob@void.test>".to_vec()];
+    envelope
+}
+
+/// Runs a check of a message with this [`envelope`]. SPF alone takes no
+/// `message`. DNS has these `records`.
+pub(crate) fn check(options: CheckOptions, message: &str, records: &str) -> CheckResults {
+    let records = PastedRecords::parse(records, &DocumentLimits::default()).unwrap();
+    let resolver = SnapshotResolver::new(records);
     let mut check = Check::new(options).unwrap();
-    check.envelope(envelope).unwrap();
+    check.envelope(envelope()).unwrap();
     if !message.is_empty() {
         check.whole_message(message.as_bytes()).unwrap();
     }
@@ -96,4 +102,18 @@ fn dns_answer(resolver: &SnapshotResolver, question: &Question) -> Answer {
         return Answer::TemporaryFailure(None);
     }
     resolver.answer(question)
+}
+
+/// The header fields of a message as an MTA gives them to a milter, and its
+/// body. A fold is a bare LF there, and the value keeps the space after the
+/// colon.
+pub(crate) fn split(message: &str) -> (Vec<(String, String)>, String) {
+    let (header, body) = message.split_once("\r\n\r\n").unwrap();
+    let header = header.replace("\r\n ", "\n ").replace("\r\n\t", "\n\t");
+    let mut fields = Vec::new();
+    for field in header.split("\r\n") {
+        let (name, value) = field.split_once(':').unwrap();
+        fields.push((name.to_owned(), value.to_owned()));
+    }
+    (fields, body.to_owned())
 }
