@@ -2,6 +2,7 @@
 //! (ROL-001).
 
 mod deletions;
+mod from_fields;
 mod message;
 mod running_check;
 mod users_mail;

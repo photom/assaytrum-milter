@@ -53,11 +53,9 @@ fn may_use(esp: &UsersMailDomains, from_domain: Option<&Domain>) -> bool {
 mod tests {
     use super::users_mail;
     use crate::action::UsersMail;
-    use crate::checked::{self, KEY, TIME, key_record, sign};
+    use crate::checked::{self, key_record, sign_dkim};
     use crate::settings::{Domain, Domains, UsersMailDomains};
-    use assaytrum::{
-        DkimSigning, DmarcResult, Kind, MemorySigner, SigningOptions, VerificationTime,
-    };
+    use assaytrum::{DmarcResult, Kind};
 
     /// The domains of an ESP with one signing domain and one From domain.
     fn esp(dkim_domain: &str, from_domain: &str) -> UsersMailDomains {
@@ -75,18 +73,9 @@ mod tests {
     /// A message with these From fields, and a DKIM signature for each signing
     /// domain and selector.
     fn message(from: &[&str], signatures: &[(&str, &str)]) -> String {
-        let mut keys = MemorySigner::new();
-        let statement = keys.add_ed25519_key(&KEY).unwrap();
-        let time = VerificationTime::from_unix_seconds(TIME).unwrap();
         let mut message = format!("From: {}\r\n\r\nHi.\r\n", from[0]);
         for (domain, selector) in signatures {
-            let mut options = SigningOptions::new(time);
-            let selector = selector.as_bytes().to_vec();
-            let mut dkim = DkimSigning::new((*domain).to_owned(), selector, statement.clone());
-            // Another From field doesn't break the signature then.
-            dkim.oversign = Vec::new();
-            options.dkim = vec![dkim];
-            message = sign(&keys, options, &message);
+            message = sign_dkim(&message, domain, selector);
         }
         for address in &from[1..] {
             message = format!("From: {address}\r\n{message}");

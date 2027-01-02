@@ -2,9 +2,9 @@
 
 use crate::action::Decision;
 use assaytrum::{
-    Answer, Check, CheckOptions, CheckResults, Dkim2Signer, Dkim2Signing, DocumentLimits, Envelope,
-    Kind, MemorySigner, PastedRecords, Question, Request, Revision, Signing, SigningOptions,
-    SigningOutcome, SnapshotResolver, SuffixAnswer, VerificationTime,
+    Answer, Check, CheckOptions, CheckResults, Dkim2Signer, Dkim2Signing, DkimSigning,
+    DocumentLimits, Envelope, Kind, MemorySigner, PastedRecords, Question, Request, Revision,
+    Signing, SigningOptions, SigningOutcome, SnapshotResolver, SuffixAnswer, VerificationTime,
 };
 
 /// The time of each signature and each check, in Unix seconds.
@@ -41,6 +41,20 @@ pub(crate) fn sign(keys: &MemorySigner, options: SigningOptions, message: &str) 
         }
     }
     signed + message
+}
+
+/// The message with one more DKIM signature of `domain`. A second From field
+/// doesn't break it.
+pub(crate) fn sign_dkim(message: &str, domain: &str, selector: &str) -> String {
+    let mut keys = MemorySigner::new();
+    let statement = keys.add_ed25519_key(&KEY).unwrap();
+    let selector = selector.as_bytes().to_vec();
+    let mut dkim = DkimSigning::new(domain.to_owned(), selector, statement);
+    dkim.oversign = Vec::new();
+    let time = VerificationTime::from_unix_seconds(TIME).unwrap();
+    let mut options = SigningOptions::new(time);
+    options.dkim = vec![dkim];
+    sign(&keys, options, message)
 }
 
 /// The message with one more DKIM2 signature, which is from `alice` at `domain`.

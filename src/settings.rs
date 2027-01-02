@@ -46,6 +46,11 @@ pub struct Verifier {
     pub limits: Limits,
     /// The networks whose mail isn't checked (VFY-002).
     pub internal_networks: Networks,
+    /// The networks of the cloud ESPs whose other mail the operator refuses
+    /// (OUT-006).
+    pub refused_networks: Networks,
+    /// The domains of users' mail for each cloud ESP (OUT-001).
+    pub users_mail: Vec<UsersMailDomains>,
     /// What decides on the action.
     pub action: ActionSettings,
 }
