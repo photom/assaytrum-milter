@@ -63,6 +63,7 @@ fn code_and_check(outcome: Outcome) -> (&'static str, &'static str) {
         Outcome::SpfFail => ("5.7.23", "SPF"),
         Outcome::SpfTemperror => ("4.7.24", "SPF"),
         Outcome::Dkim2Fail | Outcome::Dkim2Permerror => ("5.7.20", "DKIM2"),
+        Outcome::Dkim2Untrusted => ("5.7.1", "DKIM2"),
         Outcome::Dkim2Temperror => ("4.7.5", "DKIM2"),
         Outcome::DmarcFail | Outcome::DmarcThreat | Outcome::DmarcPermerror => ("5.7.1", "DMARC"),
         Outcome::DmarcTemperror => ("4.4.3", "DMARC"),
@@ -76,10 +77,11 @@ mod tests {
 
     #[test]
     fn action_110_names_the_checks_and_nothing_else() {
-        let rejected: [(&[Outcome], &str); 9] = [
+        let rejected: [(&[Outcome], &str); 10] = [
             (&[Outcome::SpfFail], "SPF"),
             (&[Outcome::Dkim2Fail], "DKIM2"),
             (&[Outcome::Dkim2Permerror], "DKIM2"),
+            (&[Outcome::Dkim2Untrusted], "DKIM2"),
             (&[Outcome::DmarcFail], "DMARC"),
             (&[Outcome::DmarcThreat], "DMARC"),
             (&[Outcome::DmarcPermerror], "DMARC"),

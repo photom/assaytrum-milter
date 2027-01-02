@@ -6,7 +6,7 @@ mod reply;
 pub use dmarc::{Dmarc, Policy, PublishedPolicy};
 pub use reply::Reply;
 
-use crate::settings::{Action, Actions, TemperrorAction};
+use crate::settings::{Action, Actions, Domain, TemperrorAction, Verifier};
 
 /// What the checks of a message say, as far as an action depends on it.
 #[derive(Debug, Clone)]
@@ -31,8 +31,11 @@ pub enum Spf {
 }
 
 /// The result of DKIM2.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dkim2 {
+    /// LOCALPASS, with the signing domain of each null body recipe. `None`
+    /// stands for a name without a lookup form, which no operator can trust.
+    Localpass(Vec<Option<Domain>>),
     /// FAIL.
     Fail,
     /// PERMERROR.
@@ -55,6 +58,9 @@ pub enum Outcome {
     Dkim2Fail,
     /// DKIM2 PERMERROR (ACT-001).
     Dkim2Permerror,
+    /// A null body recipe from a signing domain that the operator doesn't trust
+    /// (ACT-005).
+    Dkim2Untrusted,
     /// DKIM2 TEMPERROR (ACT-004).
     Dkim2Temperror,
     /// DMARC `fail` under an effective policy other than `none` (ACT-001).
@@ -110,13 +116,14 @@ impl From<Action> for Asked {
     }
 }
 
-/// Picks the action for a message. It doesn't know ACT-005, ACT-011 to
-/// ACT-013, ACT-015, ACT-018, OUT-003 and OUT-005 yet, so nothing may call it
-/// before it does.
-pub fn pick(results: &Results, actions: &Actions) -> Picked {
+/// Picks the action for a message. It doesn't know ACT-011 to ACT-013,
+/// ACT-015, ACT-018, OUT-003 and OUT-005 yet, so nothing may call it before it
+/// does.
+pub fn pick(results: &Results, settings: &Verifier) -> Picked {
+    let actions = &settings.actions;
     let mut asked = Vec::new();
     asked.extend(spf(results.spf, actions));
-    asked.extend(dkim2(results.dkim2, actions));
+    asked.extend(dkim2(&results.dkim2, settings));
     asked.extend(dmarc::asked(results.dmarc, actions));
     asked.sort();
     let decision = match asked.first() {
@@ -150,8 +157,16 @@ fn spf(spf: Spf, actions: &Actions) -> Option<(Asked, Outcome)> {
 }
 
 /// What the result of DKIM2 asks for.
-fn dkim2(dkim2: Dkim2, actions: &Actions) -> Option<(Asked, Outcome)> {
+fn dkim2(dkim2: &Dkim2, settings: &Verifier) -> Option<(Asked, Outcome)> {
+    let actions = &settings.actions;
     match dkim2 {
+        Dkim2::Localpass(recipes) => {
+            if all_trusted(recipes, settings) {
+                return None;
+            }
+            let asked = actions.dkim2_untrusted_localpass.into();
+            Some((asked, Outcome::Dkim2Untrusted))
+        }
         Dkim2::Fail => Some((actions.dkim2_fail.into(), Outcome::Dkim2Fail)),
         Dkim2::Permerror => Some((actions.dkim2_permerror.into(), Outcome::Dkim2Permerror)),
         Dkim2::Temperror => {
@@ -163,6 +178,21 @@ fn dkim2(dkim2: Dkim2, actions: &Actions) -> Option<(Asked, Outcome)> {
         }
         Dkim2::Other => None,
     }
+}
+
+/// Whether each null body recipe comes from a signing domain that the operator
+/// trusts. Its own signing domains always count as trusted (ACT-005).
+fn all_trusted(recipes: &[Option<Domain>], settings: &Verifier) -> bool {
+    for recipe in recipes {
+        let Some(domain) = recipe else {
+            return false;
+        };
+        let own = settings.signing_domains.contains(domain);
+        if !own && !settings.trusted_signing_domains.contains(domain) {
+            return false;
+        }
+    }
+    true
 }
 
 /// What a temporary error asks for, when it hides a result that would have
@@ -177,7 +207,7 @@ fn on_temperror(action: Action) -> Asked {
 #[cfg(test)]
 mod tests {
     use super::{Decision, Dkim2, Dmarc, Outcome, Policy, PublishedPolicy, Results, Spf, pick};
-    use crate::settings::{Action, Actions, TemperrorAction};
+    use crate::settings::{Action, Actions, Domain, Domains, TemperrorAction, Verifier};
 
     /// Checks the decision for a message without an outcome of DMARC.
     #[track_caller]
@@ -190,8 +220,7 @@ mod tests {
         check_all(&results, actions, decision, outcomes);
     }
 
-    /// Checks the decision for a message with `results`, and its outcomes. A
-    /// reply is written as its code and its enhanced status code.
+    /// Checks the decision of the operator of the scenarios with these actions.
     #[track_caller]
     pub(super) fn check_all(
         results: &Results,
@@ -199,7 +228,37 @@ mod tests {
         decision: &str,
         outcomes: &[Outcome],
     ) {
-        let picked = pick(results, actions);
+        check_settings(results, &operator(actions), decision, outcomes);
+    }
+
+    /// The settings of the operator of the scenarios with these actions.
+    pub(super) fn operator(actions: &Actions) -> Verifier {
+        let mut settings = Verifier {
+            actions: actions.clone(),
+            signing_domains: Domains::default(),
+            trusted_signing_domains: Domains::default(),
+        };
+        settings.signing_domains.insert(domain("void.test"));
+        let trusted = domain("trusted.test");
+        settings.trusted_signing_domains.insert(trusted);
+        settings
+    }
+
+    /// The domain with this name.
+    pub(super) fn domain(name: &str) -> Domain {
+        Domain::new(name).unwrap()
+    }
+
+    /// Checks the decision for a message with `results`, and its outcomes. A
+    /// reply is written as its code and its enhanced status code.
+    #[track_caller]
+    pub(super) fn check_settings(
+        results: &Results,
+        settings: &Verifier,
+        decision: &str,
+        outcomes: &[Outcome],
+    ) {
+        let picked = pick(results, settings);
         let short = match &picked.decision {
             Decision::Reject(reply) | Decision::Defer(reply) => {
                 format!("{} {}", reply.code(), reply.enhanced_code())
@@ -250,20 +309,80 @@ mod tests {
 
     #[test]
     fn action_012_has_an_action_for_each_dkim2_error() {
-        let fail = (Dkim2::Fail, [Outcome::Dkim2Fail]);
-        let permerror = (Dkim2::Permerror, [Outcome::Dkim2Permerror]);
-        let mut actions = Actions {
-            dkim2_fail: Action::Reject,
-            dkim2_permerror: Action::Quarantine,
+        let (fail, permerror) = ([Outcome::Dkim2Fail], [Outcome::Dkim2Permerror]);
+        let cases = [
+            (
+                Action::Reject,
+                "550 5.7.20",
+                Action::Quarantine,
+                "quarantine",
+            ),
+            (
+                Action::Quarantine,
+                "quarantine",
+                Action::Reject,
+                "550 5.7.20",
+            ),
+        ];
+        for (dkim2_fail, on_fail, dkim2_permerror, on_permerror) in cases {
+            let actions = Actions {
+                dkim2_fail,
+                dkim2_permerror,
+                ..Actions::default()
+            };
+            check(Spf::Other, Dkim2::Fail, &actions, on_fail, &fail);
+            let error = Dkim2::Permerror;
+            check(Spf::Other, error, &actions, on_permerror, &permerror);
+        }
+    }
+
+    /// Checks the decision of an operator who rejects on an untrusted
+    /// LOCALPASS with null body recipes from `domains`.
+    #[track_caller]
+    fn check_recipes(domains: &[&str], decision: &str, outcomes: &[Outcome]) {
+        let mut settings = operator(&Actions {
+            dkim2_untrusted_localpass: Action::Reject,
             ..Actions::default()
+        });
+        for name in ["bücher.test", "ΒΌΛΟΣ.test"] {
+            settings.trusted_signing_domains.insert(domain(name));
+        }
+        let mut recipes = Vec::new();
+        for name in domains {
+            recipes.push(Domain::new(name).ok());
+        }
+        let results = Results {
+            spf: Spf::Other,
+            dkim2: Dkim2::Localpass(recipes),
+            dmarc: Dmarc::Other,
         };
-        check(Spf::Other, fail.0, &actions, "550 5.7.20", &fail.1);
-        let outcomes = &permerror.1;
-        check(Spf::Other, permerror.0, &actions, "quarantine", outcomes);
-        actions.dkim2_fail = Action::Quarantine;
-        actions.dkim2_permerror = Action::Reject;
-        check(Spf::Other, fail.0, &actions, "quarantine", &fail.1);
-        check(Spf::Other, permerror.0, &actions, "550 5.7.20", outcomes);
+        check_settings(&results, &settings, decision, outcomes);
+    }
+
+    #[test]
+    fn action_020_accepts_null_body_recipes_from_trusted_domains() {
+        check_recipes(&["trusted.test"], "accept", &[]);
+        check_recipes(&["void.test"], "accept", &[]);
+        check_recipes(&["trusted.test", "void.test"], "accept", &[]);
+    }
+
+    #[test]
+    fn action_021_rejects_a_null_body_recipe_from_another_domain() {
+        let outcomes = [Outcome::Dkim2Untrusted];
+        check_recipes(&["other.test"], "550 5.7.1", &outcomes);
+        check_recipes(&["trusted.test", "other.test"], "550 5.7.1", &outcomes);
+        check_recipes(&["news.trusted.test"], "550 5.7.1", &outcomes);
+    }
+
+    #[test]
+    fn action_022_compares_domains_in_their_lookup_form() {
+        let names = ["Trusted.TEST", "xn--bcher-kva.test", "xn--nxasmm1c.test"];
+        check_recipes(&names, "accept", &[]);
+    }
+
+    #[test]
+    fn action_023_never_trusts_a_name_without_a_lookup_form() {
+        check_recipes(&["a..test"], "550 5.7.1", &[Outcome::Dkim2Untrusted]);
     }
 
     #[test]
@@ -271,7 +390,7 @@ mod tests {
         let outcomes = [Outcome::Dkim2Temperror];
         let mut actions = Actions::default();
         let error = Dkim2::Temperror;
-        check(Spf::Other, error, &actions, "451 4.7.5", &outcomes);
+        check(Spf::Other, error.clone(), &actions, "451 4.7.5", &outcomes);
         actions.dkim2_temperror = TemperrorAction::Accept;
         check(Spf::Other, error, &actions, "accept", &outcomes);
     }

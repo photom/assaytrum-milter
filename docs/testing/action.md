@@ -59,7 +59,8 @@ The operator rejects on an untrusted LOCALPASS.
 |---|---|---|---|---|---|
 | ACTION-020 | unit | LOCALPASS with null body recipes from `trusted.test`, from `void.test`, and from both | the action for each is picked | each message is accepted without an outcome | [ACT-005](../reference/requirements.md#acting-on-the-results) |
 | ACTION-021 | unit | LOCALPASS with null body recipes from `other.test`, from `trusted.test` and `other.test`, and from `news.trusted.test` | the action for each is picked | each is rejected with 5.7.1 and the outcome `dkim2_untrusted`. One recipe from another domain is enough, and a subdomain is another domain | [ACT-005, ACT-017](../reference/requirements.md#acting-on-the-results) |
-| ACTION-022 | unit | The operator also trusts `bücher.test`. LOCALPASS with null body recipes from `Trusted.TEST` and `xn--bcher-kva.test` | the action is picked | accepted without an outcome | [ACT-005](../reference/requirements.md#acting-on-the-results), [Configuration file: Values](../reference/configuration.md#values) |
+| ACTION-022 | unit | The operator also trusts `bücher.test` and `ΒΌΛΟΣ.test`. LOCALPASS with null body recipes from `Trusted.TEST`, from `xn--bcher-kva.test`, and from the A-label of `βόλος.test` | the action is picked | accepted without an outcome. A capital sigma at the end of a label stands for `ς`, also when another label follows | [ACT-005](../reference/requirements.md#acting-on-the-results), [Configuration file: Values](../reference/configuration.md#values) |
+| ACTION-023 | unit | LOCALPASS with a null body recipe from a signing domain for which assaytrum gives no lookup form | the action is picked | rejected with 5.7.1 and the outcome `dkim2_untrusted`: no domain that the operator trusts can have this name | [ACT-005](../reference/requirements.md#acting-on-the-results) |
 
 ## DMARC
 
