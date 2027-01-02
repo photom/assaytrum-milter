@@ -71,6 +71,7 @@ mod tests {
     fn spf(records: &str, questions: u32) -> CheckResults {
         check(
             options(&[Kind::SpfHelo, Kind::SpfMailFrom], questions),
+            "",
             records,
         )
     }
