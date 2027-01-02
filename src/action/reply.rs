@@ -57,7 +57,7 @@ impl Reply {
 }
 
 /// The enhanced status code of a reply for `outcome`, and the check that the
-/// text names (ACT-004, ACT-007, ACT-014, ACT-017).
+/// text names (ACT-004, ACT-007, ACT-014, ACT-017, OUT-003).
 fn code_and_check(outcome: Outcome) -> (&'static str, &'static str) {
     match outcome {
         Outcome::SpfFail => ("5.7.23", "SPF"),
@@ -67,6 +67,7 @@ fn code_and_check(outcome: Outcome) -> (&'static str, &'static str) {
         Outcome::Dkim2Temperror => ("4.7.5", "DKIM2"),
         Outcome::DmarcFail | Outcome::DmarcThreat | Outcome::DmarcPermerror => ("5.7.1", "DMARC"),
         Outcome::DmarcTemperror => ("4.4.3", "DMARC"),
+        Outcome::UsersMailUnknown => ("4.7.5", "DKIM"),
     }
 }
 
@@ -104,6 +105,7 @@ mod tests {
             (Outcome::SpfTemperror, "SPF"),
             (Outcome::Dkim2Temperror, "DKIM2"),
             (Outcome::DmarcTemperror, "DMARC"),
+            (Outcome::UsersMailUnknown, "DKIM"),
         ];
         for (outcome, check) in deferred {
             let text = format!("Temporary error in the {check} check, please try again later");

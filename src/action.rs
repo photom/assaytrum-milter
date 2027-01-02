@@ -1,9 +1,11 @@
 //! The action for a message, picked from the results of its checks (ACT-001).
 
 mod dmarc;
+mod exemption;
 mod reply;
 
 pub use dmarc::{Dmarc, Policy, PublishedPolicy};
+pub use exemption::{HighestSignature, UsersMail};
 pub use reply::Reply;
 
 use crate::settings::{Action, Actions, Domain, TemperrorAction, Verifier};
@@ -15,10 +17,15 @@ pub struct Results {
     pub spf: Spf,
     /// The result of DKIM2.
     pub dkim2: Dkim2,
+    /// The highest DKIM2 signature, or `None` when the message has none that
+    /// assaytrum can read.
+    pub highest_signature: Option<HighestSignature>,
     /// The result of DMARC.
     pub dmarc: Dmarc,
     /// The From domain, or `None` when the From fields give no single one.
     pub from_domain: Option<Domain>,
+    /// Whether the message is users' mail (OUT-002).
+    pub users_mail: UsersMail,
 }
 
 /// The result of SPF.
@@ -35,10 +42,15 @@ pub enum Spf {
 /// The result of DKIM2.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dkim2 {
+    /// PASS.
+    Pass,
     /// LOCALPASS, with the signing domain of each null body recipe. `None`
     /// stands for a name without a lookup form, which no operator can trust.
     Localpass(Vec<Option<Domain>>),
-    /// FAIL.
+    /// FAIL, only because the signature is missing that `nd=` of the highest
+    /// one announces. It has the null body recipes too.
+    AwaitingSignature(Vec<Option<Domain>>),
+    /// FAIL for any other reason.
     Fail,
     /// PERMERROR.
     Permerror,
@@ -49,7 +61,7 @@ pub enum Dkim2 {
 }
 
 /// Something that an action applies to. Outcomes with the same action are in
-/// the order of the variants: SPF, DKIM2, DMARC (ACT-009).
+/// the order of the variants: SPF, DKIM2, DMARC, users' mail (ACT-009).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
     /// SPF `fail` (ACT-001).
@@ -73,6 +85,8 @@ pub enum Outcome {
     DmarcThreat,
     /// DMARC `permerror` (ACT-010).
     DmarcPermerror,
+    /// A temporary error hides whether the message is users' mail (OUT-003).
+    UsersMailUnknown,
 }
 
 /// What the verifier milter does with a message, and why.
@@ -118,15 +132,19 @@ impl From<Action> for Asked {
     }
 }
 
-/// Picks the action for a message. It doesn't know ACT-011, ACT-012,
-/// ACT-015, ACT-018, OUT-003 and OUT-005 yet, so nothing may call it before it
-/// does.
+/// Picks the action for a message. It doesn't know ACT-015 yet, so nothing may
+/// call it before it does.
 pub fn pick(results: &Results, settings: &Verifier) -> Picked {
     let actions = &settings.actions;
     let mut asked = Vec::new();
-    asked.extend(spf(results.spf, actions));
-    asked.extend(dkim2(&results.dkim2, settings));
-    asked.extend(dmarc::asked(results, settings));
+    if !exemption::is_exempt(results, settings) {
+        asked.extend(spf(results.spf, actions));
+        asked.extend(dmarc::asked(results, settings));
+    }
+    asked.extend(dkim2(results, settings));
+    if results.users_mail == UsersMail::Unknown {
+        asked.push((Asked::Defer, Outcome::UsersMailUnknown));
+    }
     asked.sort();
     let decision = match asked.first() {
         Some((Asked::Reject, outcome)) => {
@@ -159,17 +177,19 @@ fn spf(spf: Spf, actions: &Actions) -> Option<(Asked, Outcome)> {
 }
 
 /// What the result of DKIM2 asks for.
-fn dkim2(dkim2: &Dkim2, settings: &Verifier) -> Option<(Asked, Outcome)> {
+fn dkim2(results: &Results, settings: &Verifier) -> Option<(Asked, Outcome)> {
     let actions = &settings.actions;
-    match dkim2 {
-        Dkim2::Localpass(recipes) => {
+    let fail = Some((actions.dkim2_fail.into(), Outcome::Dkim2Fail));
+    match &results.dkim2 {
+        Dkim2::AwaitingSignature(_) if !exemption::is_arranged(results, settings) => fail,
+        Dkim2::Localpass(recipes) | Dkim2::AwaitingSignature(recipes) => {
             if all_trusted(recipes, settings) {
                 return None;
             }
             let asked = actions.dkim2_untrusted_localpass.into();
             Some((asked, Outcome::Dkim2Untrusted))
         }
-        Dkim2::Fail => Some((actions.dkim2_fail.into(), Outcome::Dkim2Fail)),
+        Dkim2::Fail => fail,
         Dkim2::Permerror => Some((actions.dkim2_permerror.into(), Outcome::Dkim2Permerror)),
         Dkim2::Temperror => {
             let asked = match actions.dkim2_temperror {
@@ -178,7 +198,7 @@ fn dkim2(dkim2: &Dkim2, settings: &Verifier) -> Option<(Asked, Outcome)> {
             };
             Some((asked, Outcome::Dkim2Temperror))
         }
-        Dkim2::Other => None,
+        Dkim2::Pass | Dkim2::Other => None,
     }
 }
 
@@ -208,8 +228,22 @@ fn on_temperror(action: Action) -> Asked {
 
 #[cfg(test)]
 mod tests {
-    use super::{Decision, Dkim2, Dmarc, Outcome, Policy, PublishedPolicy, Results, Spf, pick};
-    use crate::settings::{Action, Actions, Domain, Domains, TemperrorAction, Verifier};
+    use super::{
+        Decision, Dkim2, Dmarc, Outcome, Policy, PublishedPolicy, Results, Spf, UsersMail, pick,
+    };
+    use crate::settings::{
+        Action, Actions, Arrangement, Domain, Domains, TemperrorAction, Verifier,
+    };
+
+    /// The results of a message without an outcome.
+    pub(super) const NOTHING: Results = Results {
+        spf: Spf::Other,
+        dkim2: Dkim2::Other,
+        highest_signature: None,
+        dmarc: Dmarc::Other,
+        from_domain: None,
+        users_mail: UsersMail::No,
+    };
 
     /// Checks the decision for a message without an outcome of DMARC.
     #[track_caller]
@@ -217,8 +251,7 @@ mod tests {
         let results = Results {
             spf,
             dkim2,
-            dmarc: Dmarc::Other,
-            from_domain: None,
+            ..NOTHING
         };
         check_all(&results, actions, decision, outcomes);
     }
@@ -240,10 +273,20 @@ mod tests {
             actions: actions.clone(),
             signing_domains: Domains::default(),
             trusted_signing_domains: Domains::default(),
+            arrangements: Vec::new(),
         };
         settings.signing_domains.insert(domain("void.test"));
         let trusted = domain("trusted.test");
         settings.trusted_signing_domains.insert(trusted);
+        for (name, nd) in [("esp.test", "void.test"), ("cloud.test", "news.void.test")] {
+            let mut signing_domains = Domains::default();
+            signing_domains.insert(domain(name));
+            let nd = domain(nd);
+            settings.arrangements.push(Arrangement {
+                signing_domains,
+                nd,
+            });
+        }
         settings
     }
 
@@ -355,10 +398,8 @@ mod tests {
             recipes.push(Domain::new(name).ok());
         }
         let results = Results {
-            spf: Spf::Other,
             dkim2: Dkim2::Localpass(recipes),
-            dmarc: Dmarc::Other,
-            from_domain: None,
+            ..NOTHING
         };
         check_settings(&results, &settings, decision, outcomes);
     }
@@ -430,14 +471,16 @@ mod tests {
     }
 
     /// The results of a message that fails SPF, DKIM2 and DMARC.
-    const ALL_FAIL: Results = Results {
+    pub(super) const ALL_FAIL: Results = Results {
         spf: Spf::Fail,
         dkim2: Dkim2::Fail,
         dmarc: Dmarc::Fail(PublishedPolicy {
             policy: Policy::Reject,
             test_mode: false,
         }),
+        highest_signature: None,
         from_domain: None,
+        users_mail: UsersMail::No,
     };
 
     #[test]
@@ -487,7 +530,7 @@ mod tests {
             spf: Spf::Temperror,
             dkim2: Dkim2::Temperror,
             dmarc: Dmarc::Temperror(None),
-            from_domain: None,
+            ..NOTHING
         };
         let actions = Actions {
             dmarc_quarantine: Action::Reject,
