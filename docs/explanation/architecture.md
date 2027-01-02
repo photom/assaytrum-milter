@@ -99,7 +99,7 @@ flowchart TB
 | `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-010, ACT-016, OUT-001 to OUT-008, SIG-030 |
 | `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-030, ROT-010 |
 | `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-024 |
-| `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-015, ACT-017, ACT-018 |
+| `action` | Picks the action from the results, without any input or output | ACT-001 to ACT-015, ACT-017, ACT-018, OUT-005, OUT-006 |
 | `entry` | The Assaytrum ID and the [format of a store entry](../reference/store-entry.md) | ORG-002 to ORG-007 |
 | `kept` | A kept message, in memory or in a temporary file | STO-009 |
 
@@ -326,7 +326,7 @@ With the default values, 10,000 connections that all keep a message at the same 
 
 ## Errors
 
-A role returns a decision or an error, and `milter` turns each error into a 4xx reply (FAI-001). It doesn't hand the error to miltertrum, because miltertrum would close the connection, and the settings of the MTA would then decide about the message.
+A role returns a decision or an error, and `milter` turns each error into a 451 reply (FAI-001). It doesn't hand the error to miltertrum, because miltertrum would close the connection, and the settings of the MTA would then decide about the message.
 
 | Error | Verifier milter | Signer milter |
 |---|---|---|
