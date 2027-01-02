@@ -1,7 +1,7 @@
 //! The messages to which the actions for SPF and DMARC don't apply (ACT-011,
 //! ACT-012, ACT-018, OUT-005).
 
-use super::{Dkim2, Results, all_trusted};
+use super::{Dkim2, Results, dkim2::all_trusted};
 use crate::settings::{Domain, TemperrorAction, Verifier};
 
 /// The DKIM2 signature with the highest `i=`.

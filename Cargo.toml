@@ -9,8 +9,9 @@ repository = "https://github.com/photom/assaytrum-milter"
 publish = false
 
 [dependencies]
-# The checks and the signatures (ENV-006).
-assaytrum = "0.1.3"
+# The checks and the signatures (ENV-006). DKIM2 is a draft, so assaytrum has
+# it behind a feature.
+assaytrum = { version = "0.1.3", features = ["unstable-dkim2"] }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -5,17 +5,20 @@ use assaytrum::{
     Question, Request, SnapshotResolver, SuffixAnswer, VerificationTime,
 };
 
+/// The time of each signature and each check, in Unix seconds.
+pub(super) const TIME: u64 = 1_800_000_000;
+
 /// The options of a check with these kinds, and with a limit for its DNS
 /// questions.
 pub(super) fn options(kinds: &[Kind], questions: u32) -> CheckOptions {
-    let time = VerificationTime::from_unix_seconds(1_800_000_000).unwrap();
+    let time = VerificationTime::from_unix_seconds(TIME).unwrap();
     let mut options = CheckOptions::new(kinds.to_vec(), time);
     options.limits.dns_question_count = questions;
     options
 }
 
-/// Runs a check of a message from `alice@sender.test` that `mail.sender.test`
-/// sends. SPF alone takes no `message`. DNS has these `records`.
+/// Runs a check of a message from `alice@sender.test` to `bob@void.test` that
+/// `mail.sender.test` sends. SPF alone takes no `message`. DNS has these `records`.
 pub(super) fn check(options: CheckOptions, message: &str, records: &str) -> CheckResults {
     let records = PastedRecords::parse(records, &DocumentLimits::default()).unwrap();
     let resolver = SnapshotResolver::new(records);
@@ -23,6 +26,7 @@ pub(super) fn check(options: CheckOptions, message: &str, records: &str) -> Chec
     envelope.client_ip = Some("192.0.2.1".parse().unwrap());
     envelope.helo = Some(b"mail.sender.test".to_vec());
     envelope.mail_from = Some(b"<alice@sender.test>".to_vec());
+    envelope.rcpt_to = vec![b"<bob@void.test>".to_vec()];
     let mut check = Check::new(options).unwrap();
     check.envelope(envelope).unwrap();
     if !message.is_empty() {
@@ -50,12 +54,13 @@ pub(super) fn check(options: CheckOptions, message: &str, records: &str) -> Chec
     }
 }
 
-/// The answer of DNS. Three names with the label `timeout` get none.
+/// The answer of DNS. Some names with the label `timeout` get none.
 fn dns_answer(resolver: &SnapshotResolver, question: &Question) -> Answer {
     match question.name.as_slice() {
-        b"timeout.test" | b"_dmarc.timeout.test" | b"timeout.sender.test" => {
-            Answer::TemporaryFailure(None)
-        }
+        b"timeout.test"
+        | b"_dmarc.timeout.test"
+        | b"timeout.sender.test"
+        | b"timeout._domainkey.sender.test" => Answer::TemporaryFailure(None),
         _ => resolver.answer(question),
     }
 }
