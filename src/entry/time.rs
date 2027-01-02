@@ -21,6 +21,25 @@ impl EntryTime {
         Some(EntryTime(seconds))
     }
 
+    /// Reads a time in the form that [`text`](EntryTime::text) gives.
+    pub(super) fn read(text: &str) -> Option<EntryTime> {
+        let mut parts = text.split(['-', 'T', ':', 'Z']);
+        let year = number(parts.next()?, 4)?;
+        let month = number(parts.next()?, 2)?;
+        let day = number(parts.next()?, 2)?;
+        let hour = number(parts.next()?, 2)?;
+        let minute = number(parts.next()?, 2)?;
+        let second = number(parts.next()?, 2)?;
+        let days = days_before(year, month.checked_sub(1)?) + day.checked_sub(1)?;
+        let time = EntryTime::from_unix_seconds(days * DAY + hour * 3600 + minute * 60 + second)?;
+        // A month 13, a day 31 in a short month or another separator gives a
+        // time that has another text.
+        if time.text() != text {
+            return None;
+        }
+        Some(time)
+    }
+
     /// Gives the time in the form `2026-12-30T14:20:05Z`.
     pub(super) fn text(self) -> String {
         let (year, month, day) = date(self.0 / DAY);
@@ -51,6 +70,27 @@ fn date(mut days: u64) -> (u64, u64, u64) {
         month += 1;
     }
     (year, month, days + 1)
+}
+
+/// Gives the days from 1970-01-01 to the day after the first `months` months
+/// of `year`.
+fn days_before(year: u64, months: u64) -> u64 {
+    let mut days = 0;
+    for earlier in 1970..year {
+        days += year_length(earlier);
+    }
+    for (_, length) in (0..months).zip(month_lengths(year)) {
+        days += length;
+    }
+    days
+}
+
+/// Reads a number that has `length` digits.
+fn number(text: &str, length: usize) -> Option<u64> {
+    if text.len() != length {
+        return None;
+    }
+    text.parse().ok()
 }
 
 /// The days of a year in the Gregorian calendar.

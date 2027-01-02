@@ -5,7 +5,7 @@ mod id;
 mod message;
 mod time;
 
-pub use block::{BLOCK_LENGTH, Block, Reason, StoredPart};
+pub use block::{BLOCK_LENGTH, Block, InvalidEntry, Reason, StoredPart, WrongPart};
 pub use id::{AssaytrumId, InvalidPart, MtaId, QueueId, RandomFailure, RandomSource};
 pub use message::{HeaderSection, StoredMessage};
 pub use time::EntryTime;
