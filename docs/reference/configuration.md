@@ -186,8 +186,8 @@ The keys in `[verifier.actions]` take `"accept"`, `"quarantine"` or `"reject"` (
 | `dkim2_fail` | `"accept"` | DKIM2 FAIL | ACT-001 |
 | `dkim2_permerror` | `"accept"` | DKIM2 PERMERROR | ACT-001 |
 | `dkim2_untrusted_localpass` | `"accept"` | An untrusted LOCALPASS | ACT-005 |
-| `dmarc_quarantine` | `"accept"` | DMARC `fail` under the effective policy `quarantine` | ACT-001, ACT-008 |
-| `dmarc_reject` | `"accept"` | DMARC `fail` under the effective policy `reject`. The value `"reject"` departs from RFC 9989 §7.4 | ACT-001, ACT-003, ACT-008 |
+| `dmarc_quarantine` | `"accept"` | DMARC `fail` under the effective policy `quarantine`, and a `permerror` under it | ACT-001, ACT-008, ACT-010 |
+| `dmarc_reject` | `"accept"` | DMARC `fail` under the effective policy `reject`, and a `permerror` under it. The value `"reject"` departs from RFC 9989 §7.4 | ACT-001, ACT-003, ACT-008, ACT-010 |
 | `dmarc_threat` | The value of `dmarc_reject` | DMARC `threat`, and a `permerror` without a known policy | ACT-010 |
 | `own_dmarc_quarantine` | The value of `dmarc_quarantine` | As `dmarc_quarantine`, for the operator's own domains | ACT-013 |
 | `own_dmarc_reject` | The value of `dmarc_reject` | As `dmarc_reject`, for the operator's own domains. When it is set, it also decides on a `permerror` without a known policy for them, in place of `dmarc_threat` | ACT-010, ACT-013 |
