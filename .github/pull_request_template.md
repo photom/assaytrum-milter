@@ -15,6 +15,7 @@
 - [ ] `cargo test`
 - [ ] `cargo deny check`
 - [ ] `python3 -I .github/scripts/check-links.py`
+- [ ] `python3 -I .github/scripts/check-layers.py`
 
 ## Checklist
 
