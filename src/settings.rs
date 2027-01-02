@@ -37,4 +37,13 @@ pub struct Actions {
     pub dkim2_permerror: Action,
     /// What happens on DKIM2 TEMPERROR (ACT-004).
     pub dkim2_temperror: TemperrorAction,
+    /// The action for DMARC `fail` under the effective policy `quarantine`
+    /// (ACT-001, ACT-008).
+    pub dmarc_quarantine: Action,
+    /// The action for DMARC `fail` under the effective policy `reject`
+    /// (ACT-001, ACT-008).
+    pub dmarc_reject: Action,
+    /// The action for DMARC `threat` and `permerror`, or `None` when the
+    /// operator hasn't set it (ACT-010).
+    pub dmarc_threat: Option<Action>,
 }

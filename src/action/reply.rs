@@ -57,12 +57,15 @@ impl Reply {
 }
 
 /// The enhanced status code of a reply for `outcome`, and the check that the
-/// text names (ACT-004, ACT-017).
+/// text names (ACT-004, ACT-007, ACT-014, ACT-017).
 fn code_and_check(outcome: Outcome) -> (&'static str, &'static str) {
     match outcome {
         Outcome::SpfFail => ("5.7.23", "SPF"),
+        Outcome::SpfTemperror => ("4.7.24", "SPF"),
         Outcome::Dkim2Fail | Outcome::Dkim2Permerror => ("5.7.20", "DKIM2"),
         Outcome::Dkim2Temperror => ("4.7.5", "DKIM2"),
+        Outcome::DmarcFail | Outcome::DmarcThreat | Outcome::DmarcPermerror => ("5.7.1", "DMARC"),
+        Outcome::DmarcTemperror => ("4.4.3", "DMARC"),
     }
 }
 
@@ -73,11 +76,19 @@ mod tests {
 
     #[test]
     fn action_110_names_the_checks_and_nothing_else() {
-        let rejected: [(&[Outcome], &str); 4] = [
+        let rejected: [(&[Outcome], &str); 9] = [
             (&[Outcome::SpfFail], "SPF"),
             (&[Outcome::Dkim2Fail], "DKIM2"),
             (&[Outcome::Dkim2Permerror], "DKIM2"),
+            (&[Outcome::DmarcFail], "DMARC"),
+            (&[Outcome::DmarcThreat], "DMARC"),
+            (&[Outcome::DmarcPermerror], "DMARC"),
             (&[Outcome::SpfFail, Outcome::Dkim2Fail], "SPF and DKIM2"),
+            (&[Outcome::SpfFail, Outcome::DmarcFail], "SPF and DMARC"),
+            (
+                &[Outcome::SpfFail, Outcome::Dkim2Fail, Outcome::DmarcFail],
+                "SPF and DKIM2 and DMARC",
+            ),
         ];
         for (outcomes, checks) in rejected {
             let mut reply = Reply::rejected(outcomes[0]);
@@ -87,7 +98,14 @@ mod tests {
             let text = format!("Message rejected because of {checks}");
             assert_eq!(reply.text(), text);
         }
-        let text = "Temporary error in the DKIM2 check, please try again later";
-        assert_eq!(Reply::deferred(Outcome::Dkim2Temperror).text(), text);
+        let deferred = [
+            (Outcome::SpfTemperror, "SPF"),
+            (Outcome::Dkim2Temperror, "DKIM2"),
+            (Outcome::DmarcTemperror, "DMARC"),
+        ];
+        for (outcome, check) in deferred {
+            let text = format!("Temporary error in the {check} check, please try again later");
+            assert_eq!(Reply::deferred(outcome).text(), text);
+        }
     }
 }
