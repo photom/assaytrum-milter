@@ -40,6 +40,7 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0034](0034-the-operator-can-set-the-names-of-the-milters-own-header-fields-and-each-name-begins-with-x.md) | The operator can set the names of the milter's own header fields, and each name begins with `X-` | Accepted |
 | [0035](0035-each-signer-milter-has-a-rest-api-for-its-signing-keys-and-a-web-server-in-front-of-it-handles-tls.md) | Each signer milter has a REST API for its signing keys, and a web server in front of it handles TLS | Accepted |
 | [0036](0036-the-key-api-selects-only-keys-that-are-in-dns-and-takes-a-new-key-under-an-old-selector-after-14-days.md) | The key API selects only keys that are in DNS, and takes a new key under an old selector after 14 days | Accepted |
+| [0037](0037-several-dkim2-keys-of-a-domain-sign-as-alternatives-and-one-valid-signature-is-enough.md) | Several DKIM2 keys of a domain sign as alternatives, and one valid signature is enough | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.
