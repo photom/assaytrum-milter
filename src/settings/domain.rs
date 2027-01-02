@@ -11,14 +11,8 @@ pub struct Domain(String);
 impl Domain {
     /// Takes a name as somebody wrote it, such as in the configuration file.
     pub fn new(name: &str) -> Result<Domain, DomainError> {
-        // RFC 5891 §5.2 leaves it to the program to change the case first. Each
-        // label is a word of its own: the lowercase form of a Greek sigma
-        // depends on whether it ends one.
-        let mut labels = Vec::new();
-        for label in name.split('.') {
-            labels.push(label.to_lowercase());
-        }
-        Ok(Domain(lookup_form(&labels.join("."))?))
+        // RFC 5891 §5.2 leaves it to the program to change the case first.
+        Ok(Domain(lookup_form(&lowercase(name))?))
     }
 
     /// Takes a name from a result of assaytrum, or gives `None` when the name
@@ -29,6 +23,17 @@ impl Domain {
             None => None,
         }
     }
+}
+
+/// The name in small letters, those outside ASCII included. Each label is a
+/// word of its own: the lowercase form of a Greek sigma depends on whether it
+/// ends one.
+pub fn lowercase(name: &str) -> String {
+    let mut labels = Vec::new();
+    for label in name.split('.') {
+        labels.push(label.to_lowercase());
+    }
+    labels.join(".")
 }
 
 /// A list of domain names.

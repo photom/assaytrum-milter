@@ -3,7 +3,7 @@
 mod domain;
 mod field;
 
-pub use domain::{Domain, Domains};
+pub use domain::{Domain, Domains, lowercase};
 pub use field::{FieldName, FieldNames, InvalidFieldName};
 
 /// What the operator wants to happen to a message after an outcome (ACT-002).

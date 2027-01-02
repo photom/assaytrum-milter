@@ -9,6 +9,7 @@ What assaytrum-milter has to do because of assaytrum, the milter protocol and th
 - [Settings](#settings)
 - [From the callbacks to assaytrum](#from-the-callbacks-to-assaytrum)
 - [Acting on the results](#acting-on-the-results)
+- [Order of the header changes](#order-of-the-header-changes)
 - [Added header fields and the next hop](#added-header-fields-and-the-next-hop)
 
 ## What the milter does
@@ -64,6 +65,17 @@ assaytrum reports results and acts on nothing ([GEN-006](https://github.com/phot
 | Where a rule asks for the highest DKIM2 signature ([ACT-011, ACT-012, ACT-018](requirements.md#acting-on-the-results)), the milter never uses `Dkim2Result::header_d` | This is the `d=` of the signature with `i=1` (authres-03 §3.2.1). When `void.test` signs a message first and `other.test` signs it after that, DKIM2 gives PASS and `header_d` is `void.test`. With this value, anyone could change a signed message of the operator, send it back, and get around the actions for SPF and DMARC ([THM-007](threat-model.md#forged-messages-and-results)) | [AR-004](https://github.com/photom/assaytrum/blob/main/docs/reference/design/authentication-results.md#dkim2) |
 | Before the milter adds an Authentication-Results field, it reads `CheckResults::first_line_folded`. When the value is `Some(true)`, the milter refuses the message ([ACT-016](requirements.md#acting-on-the-results)). The value is `None` when only SPF is turned on, and the milter then looks at the first line itself | That line starts with a space or a tab, so it would become part of the field above it (RFC 5322 §2.2.3). A sender can add a result with it, such as ` ; dmarc=pass` | [AR-007](https://github.com/photom/assaytrum/blob/main/docs/reference/design/header-section.md#a-first-line-that-starts-with-white-space), [ADR 0129](https://github.com/photom/assaytrum/blob/main/docs/adr/0129-signing-stops-and-a-check-says-so-when-the-first-line-of-the-header-section-starts-with-a-space-or-a-tab.md) |
 | Before the milter writes the DKIM2 result of a message with several recipients, it sets `Dkim2Result::text` to `None` ([VFY-008](requirements.md#checking-mail)) | The text can hold the address of a recipient that the others don't know about | [AR-004](https://github.com/photom/assaytrum/blob/main/docs/reference/design/authentication-results.md#comments), [ADR 0117](https://github.com/photom/assaytrum/blob/main/docs/adr/0117-a-dkim2-result-other-than-pass-carries-a-text-and-its-authentication-results-comment-shows-it-in-ascii-up-to-400-characters.md) |
+
+## Order of the header changes
+
+To delete a field, the milter gives its name and its number among the fields of this name, counted from 1 at the top. Postfix and Sendmail compare names without regard to case, and their numbers differ after a change:
+
+| Rule | Reason |
+|---|---|
+| The milter deletes fields of the same name from the highest number down | After a deletion, Postfix counts only the fields that are left (`cleanup_milter.c`), and Sendmail still counts the deleted one (`milter.c`). The numbers below the deleted field are the same in both |
+| It deletes fields before it adds new ones | A new field at the top counts as number 1 of its name in both. The milter would otherwise delete its own field and keep a forged one |
+
+Both give the milter the name of a field without spaces or tabs before the colon, which the obsolete syntax allows (RFC 5322 §4.5).
 
 ## Added header fields and the next hop
 
