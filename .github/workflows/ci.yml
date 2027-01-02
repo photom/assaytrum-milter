@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rust-toolchain.toml selects the toolchain, with rustfmt and clippy.
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  # The oldest and the newest version of each supported system (ENV-001), in
+  # containers on the hosted runner. The other jobs check tools and run on the
+  # runner itself.
+  test:
+    name: Test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian 12
+            image: debian:12
+          - name: Debian 13
+            image: debian:13
+          - name: Rocky Linux 8
+            image: rockylinux/rockylinux:8
+          - name: Rocky Linux 10
+            image: rockylinux/rockylinux:10
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.image }}
+      # The Rocky Linux images set no PATH, and if a step adds to the path, the
+      # runner gives later steps a PATH with only the added directories. The
+      # job sets the whole PATH here instead, and installs Rust under
+      # /usr/local, outside the HOME that the runner chooses.
+      env:
+        RUSTUP_HOME: /usr/local/rustup
+        CARGO_HOME: /usr/local/cargo
+        PATH: /usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    defaults:
+      run:
+        # bash runs with -e and pipefail, so a failed command fails its step.
+        shell: bash
+    steps:
+      - name: Install the build tools
+        run: |
+          if command -v dnf > /dev/null; then
+            dnf install -y gcc git
+          else
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates curl gcc git libc6-dev
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup-init is pinned by version and checksum, so a changed download
+      # fails the job instead of running.
+      - name: Install rustup
+        run: |
+          curl --proto '=https' --tlsv1.2 --retry 5 --retry-connrefused -sSfL -o /tmp/rustup-init https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init
+          echo "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55  /tmp/rustup-init" | sha256sum -c -
+          chmod +x /tmp/rustup-init
+          /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain none
+      # The toolchain that rust-toolchain.toml names.
+      - run: rustup toolchain install
+      # The action's own cache key leaves out the matrix, so the image keeps
+      # the caches apart. A build script built against a newer glibc can't run
+      # on the older one of Rocky Linux 8.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.image }}
+      - run: cargo test --locked
+
+  docs:
+    name: Rustdoc
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The milter has no API for others, so the comments of private items are
+      # checked too.
+      - run: cargo doc --locked --no-deps --document-private-items
+
+  links:
+    name: Links and IDs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -I .github/scripts/check-links.py
+
+  deny:
+    name: Dependencies (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check

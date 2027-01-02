@@ -14,6 +14,7 @@
 - [ ] `cargo clippy --all-targets -- -D warnings`
 - [ ] `cargo test`
 - [ ] `cargo deny check`
+- [ ] `python3 -I .github/scripts/check-links.py`
 
 ## Checklist
 
