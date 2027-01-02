@@ -1,7 +1,7 @@
-//! The actions for the results of DMARC (ACT-007, ACT-008, ACT-010).
+//! The actions for the results of DMARC (ACT-007, ACT-008, ACT-010, ACT-013).
 
-use super::{Asked, Outcome, on_temperror};
-use crate::settings::{Action, Actions};
+use super::{Asked, Outcome, Results, on_temperror};
+use crate::settings::{Action, Actions, Domain, Verifier};
 
 /// The result of DMARC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,39 +51,55 @@ pub enum Policy {
     Reject,
 }
 
-/// What the result of DMARC asks for.
-pub(super) fn asked(dmarc: Dmarc, actions: &Actions) -> Option<(Asked, Outcome)> {
-    match dmarc {
-        Dmarc::Fail(published) => match published.effective() {
-            Policy::None => None,
-            policy => Some((on_policy(policy, actions).into(), Outcome::DmarcFail)),
-        },
-        Dmarc::Temperror(Some(published)) => {
-            let hidden = on_policy(published.effective(), actions);
-            Some((on_temperror(hidden), Outcome::DmarcTemperror))
+/// The operator's actions for mail from one From domain.
+struct SenderActions {
+    /// For `fail` under the effective policy `quarantine`.
+    quarantine: Action,
+    /// For `fail` under the effective policy `reject`.
+    reject: Action,
+    /// For `permerror`.
+    permerror: Action,
+}
+
+impl SenderActions {
+    /// Gives the actions for `from_domain`. The operator can set those for its
+    /// own domains separately (ACT-010, ACT-013).
+    fn new(from_domain: Option<&Domain>, settings: &Verifier) -> SenderActions {
+        let set = &settings.actions;
+        let mut actions = SenderActions {
+            quarantine: set.dmarc_quarantine,
+            reject: set.dmarc_reject,
+            permerror: on_threat(set),
+        };
+        let own = match from_domain {
+            Some(domain) => settings.signing_domains.cover(domain),
+            None => false,
+        };
+        if !own {
+            return actions;
         }
-        Dmarc::Temperror(None) => {
-            let quarantine = on_temperror(actions.dmarc_quarantine);
-            let reject = on_temperror(actions.dmarc_reject);
-            Some((quarantine.min(reject), Outcome::DmarcTemperror))
+        if let Some(action) = set.own_dmarc_quarantine {
+            actions.quarantine = action;
         }
-        Dmarc::Threat => Some((on_threat(actions).into(), Outcome::DmarcThreat)),
-        Dmarc::Permerror => Some((on_threat(actions).into(), Outcome::DmarcPermerror)),
-        Dmarc::Other => None,
+        if let Some(action) = set.own_dmarc_reject {
+            actions.reject = action;
+            actions.permerror = action;
+        }
+        actions
+    }
+
+    /// The action for `fail` under an effective policy.
+    fn on_policy(&self, policy: Policy) -> Action {
+        match policy {
+            // ACT-008: under this policy, DMARC is no reason for another action.
+            Policy::None => Action::Accept,
+            Policy::Quarantine => self.quarantine,
+            Policy::Reject => self.reject,
+        }
     }
 }
 
-/// The action for DMARC `fail` under an effective policy.
-fn on_policy(policy: Policy, actions: &Actions) -> Action {
-    match policy {
-        // ACT-008: under this policy, DMARC is no reason for another action.
-        Policy::None => Action::Accept,
-        Policy::Quarantine => actions.dmarc_quarantine,
-        Policy::Reject => actions.dmarc_reject,
-    }
-}
-
-/// The action for DMARC `threat` and `permerror`.
+/// The action for `threat`.
 fn on_threat(actions: &Actions) -> Action {
     match actions.dmarc_threat {
         Some(action) => action,
@@ -92,10 +108,37 @@ fn on_threat(actions: &Actions) -> Action {
     }
 }
 
+/// What the result of DMARC asks for.
+pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Outcome)> {
+    let actions = SenderActions::new(results.from_domain.as_ref(), settings);
+    match results.dmarc {
+        Dmarc::Fail(published) => match published.effective() {
+            Policy::None => None,
+            policy => Some((actions.on_policy(policy).into(), Outcome::DmarcFail)),
+        },
+        Dmarc::Temperror(Some(published)) => {
+            let hidden = actions.on_policy(published.effective());
+            Some((on_temperror(hidden), Outcome::DmarcTemperror))
+        }
+        Dmarc::Temperror(None) => {
+            let quarantine = on_temperror(actions.quarantine);
+            let reject = on_temperror(actions.reject);
+            Some((quarantine.min(reject), Outcome::DmarcTemperror))
+        }
+        Dmarc::Threat => {
+            let asked = on_threat(&settings.actions).into();
+            Some((asked, Outcome::DmarcThreat))
+        }
+        Dmarc::Permerror => Some((actions.permerror.into(), Outcome::DmarcPermerror)),
+        Dmarc::Other => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Dmarc, Policy, PublishedPolicy};
-    use crate::action::{Dkim2, Outcome, Results, Spf, tests::check_all};
+    use crate::action::tests::{check_all, check_settings, domain, operator};
+    use crate::action::{Dkim2, Outcome, Results, Spf};
     use crate::settings::{Action, Actions};
 
     /// Checks the decision for a message that only DMARC has an outcome for.
@@ -105,6 +148,7 @@ mod tests {
             spf: Spf::Other,
             dkim2: Dkim2::Other,
             dmarc,
+            from_domain: None,
         };
         check_all(&results, actions, decision, outcomes);
     }
@@ -179,6 +223,95 @@ mod tests {
         check_threat(&actions, "quarantine");
     }
 
+    /// Checks the decision for mail from each of `senders`, and its outcome.
+    /// The operator also has the signing domain `bücher.test`.
+    #[track_caller]
+    fn check_senders(dmarc: Dmarc, actions: &Actions, senders: &[(&str, &str)], outcome: Outcome) {
+        let mut settings = operator(actions);
+        settings.signing_domains.insert(domain("bücher.test"));
+        for (sender, decision) in senders {
+            let results = Results {
+                spf: Spf::Other,
+                dkim2: Dkim2::Other,
+                dmarc,
+                from_domain: Some(domain(sender)),
+            };
+            check_settings(&results, &settings, decision, &[outcome]);
+        }
+    }
+
+    /// An operator that sets only the actions for its own domains.
+    fn on_own(own_dmarc_quarantine: Option<Action>, own_dmarc_reject: Option<Action>) -> Actions {
+        Actions {
+            own_dmarc_quarantine,
+            own_dmarc_reject,
+            ..Actions::default()
+        }
+    }
+
+    #[test]
+    fn action_040_has_actions_for_own_domains() {
+        let actions = on_own(Some(Action::Quarantine), Some(Action::Reject));
+        let cases = [
+            (Policy::Quarantine, "quarantine"),
+            (Policy::Reject, "550 5.7.1"),
+        ];
+        for (policy, decision) in cases {
+            let senders = [
+                ("void.test", decision),
+                ("news.void.test", decision),
+                ("notvoid.test", "accept"),
+                ("sender.test", "accept"),
+            ];
+            let fail = Dmarc::Fail(published(policy, false));
+            check_senders(fail, &actions, &senders, Outcome::DmarcFail);
+        }
+    }
+
+    #[test]
+    fn action_041_compares_domains_in_their_lookup_form() {
+        let actions = on_own(None, Some(Action::Reject));
+        let fail = Dmarc::Fail(published(Policy::Reject, false));
+        for sender in ["VOID.test", "news.xn--bcher-kva.test"] {
+            let senders = [(sender, "550 5.7.1")];
+            check_senders(fail, &actions, &senders, Outcome::DmarcFail);
+        }
+    }
+
+    #[test]
+    fn action_042_can_accept_what_it_rejects_from_others() {
+        let mut actions = on_own(None, Some(Action::Accept));
+        actions.dmarc_reject = Action::Reject;
+        let fail = Dmarc::Fail(published(Policy::Reject, false));
+        let senders = [("void.test", "accept"), ("sender.test", "550 5.7.1")];
+        check_senders(fail, &actions, &senders, Outcome::DmarcFail);
+        actions.own_dmarc_reject = None;
+        let senders = [("void.test", "550 5.7.1"), ("sender.test", "550 5.7.1")];
+        check_senders(fail, &actions, &senders, Outcome::DmarcFail);
+    }
+
+    #[test]
+    fn action_043_takes_the_action_for_own_domains_on_permerror() {
+        let mut actions = on_own(None, Some(Action::Reject));
+        actions.dmarc_threat = Some(Action::Quarantine);
+        let senders = [("void.test", "550 5.7.1"), ("sender.test", "quarantine")];
+        let error = Dmarc::Permerror;
+        check_senders(error, &actions, &senders, Outcome::DmarcPermerror);
+        // Without a From domain.
+        check_threat(&actions, "quarantine");
+        let senders = [("void.test", "quarantine")];
+        check_senders(Dmarc::Threat, &actions, &senders, Outcome::DmarcThreat);
+    }
+
+    #[test]
+    fn action_044_takes_the_action_for_threat_without_one_for_own_domains() {
+        let mut actions = on_dmarc(Action::Accept, Action::Quarantine);
+        actions.dmarc_threat = Some(Action::Reject);
+        let senders = [("void.test", "550 5.7.1")];
+        let error = Dmarc::Permerror;
+        check_senders(error, &actions, &senders, Outcome::DmarcPermerror);
+    }
+
     /// Checks the decision on `temperror` for each operator of `on_dmarc`.
     #[track_caller]
     fn check_temperror(policy: Option<PublishedPolicy>, cases: &[(Action, Action, &str)]) {
@@ -216,6 +349,21 @@ mod tests {
             (Action::Accept, Action::Accept, "accept"),
         ];
         check_temperror(None, &cases);
+    }
+
+    #[test]
+    fn action_085_defers_by_the_actions_for_own_domains() {
+        let senders = [("void.test", "451 4.4.3"), ("sender.test", "accept")];
+        let cases = [
+            (on_own(None, Some(Action::Reject)), Policy::Reject),
+            (on_own(Some(Action::Quarantine), None), Policy::Quarantine),
+        ];
+        for (actions, policy) in cases {
+            for policy in [Some(published(policy, false)), None] {
+                let error = Dmarc::Temperror(policy);
+                check_senders(error, &actions, &senders, Outcome::DmarcTemperror);
+            }
+        }
     }
 
     #[test]

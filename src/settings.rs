@@ -64,4 +64,10 @@ pub struct Actions {
     /// The action for DMARC `threat` and `permerror`, or `None` when the
     /// operator hasn't set it (ACT-010).
     pub dmarc_threat: Option<Action>,
+    /// The action for DMARC `fail` under the effective policy `quarantine` for
+    /// the operator's own domains, or `None` when it isn't set (ACT-013).
+    pub own_dmarc_quarantine: Option<Action>,
+    /// The action for DMARC `fail` under the effective policy `reject` for the
+    /// operator's own domains, or `None` when it isn't set (ACT-013).
+    pub own_dmarc_reject: Option<Action>,
 }
