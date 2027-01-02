@@ -6,12 +6,14 @@ mod checked;
 mod combinations;
 mod dkim2;
 mod dmarc;
+mod esp;
 mod exemption;
 mod reply;
 mod spf;
 
 pub use dkim2::Dkim2;
 pub use dmarc::{Dmarc, Policy, PublishedPolicy};
+pub use esp::Network;
 pub use exemption::{HighestSignature, UsersMail};
 pub use reply::Reply;
 pub use spf::Spf;
@@ -35,16 +37,19 @@ pub struct Results {
     pub from_domain: Option<Domain>,
     /// Whether the message is users' mail (OUT-002).
     pub users_mail: UsersMail,
+    /// The network that the message comes from.
+    pub network: Network,
 }
 
 impl Results {
     /// Reads the results of a check. The caller finds out the highest DKIM2
-    /// signature and whether the message is users' mail, because both need more
-    /// than these results.
+    /// signature, whether the message is users' mail, and the network that it
+    /// comes from, because they need more than these results.
     pub fn new(
         checked: &CheckResults,
         highest_signature: Option<HighestSignature>,
         users_mail: UsersMail,
+        network: Network,
     ) -> Results {
         Results {
             spf: checked.into(),
@@ -53,14 +58,20 @@ impl Results {
             dmarc: checked.into(),
             from_domain: dmarc::from_domain(checked),
             users_mail,
+            network,
         }
     }
 }
 
 /// Something that an action applies to. Outcomes with the same action are in
-/// the order of the variants: SPF, DKIM2, DMARC, users' mail (ACT-009).
+/// the order of the variants: other mail from a cloud ESP, SPF, DKIM2, DMARC,
+/// users' mail (ACT-009).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
+    /// A message from a network of a cloud ESP whose other mail the operator
+    /// has refused. It is neither users' mail nor under an arrangement
+    /// (OUT-006).
+    EspRefused,
     /// SPF `fail` (ACT-001).
     SpfFail,
     /// SPF `permerror`, because the check reached a limit of assaytrum
@@ -136,6 +147,7 @@ impl From<Action> for Asked {
 pub fn pick(results: &Results, settings: &Verifier) -> Picked {
     let actions = &settings.actions;
     let mut asked = Vec::new();
+    asked.extend(esp::asked(results, settings));
     if !exemption::is_exempt(results, settings) {
         asked.extend(spf::asked(results.spf, actions));
         asked.extend(dmarc::asked(results, settings));
@@ -146,6 +158,11 @@ pub fn pick(results: &Results, settings: &Verifier) -> Picked {
     }
     asked.sort();
     let decision = match asked.first() {
+        // ACT-017: this reply stays the same when a check rejects the message
+        // too.
+        Some((Asked::Reject, outcome @ Outcome::EspRefused)) => {
+            Decision::Reject(Reply::rejected(*outcome))
+        }
         Some((Asked::Reject, outcome)) => {
             let mut reply = Reply::rejected(*outcome);
             for (also, outcome) in asked.iter().skip(1) {
@@ -178,8 +195,8 @@ fn on_temperror(action: Action) -> Asked {
 #[cfg(test)]
 mod tests {
     use super::{
-        Decision, Dkim2, Dmarc, HighestSignature, Outcome, Policy, PublishedPolicy, Results, Spf,
-        UsersMail, checked, pick,
+        Decision, Dkim2, Dmarc, HighestSignature, Network, Outcome, Policy, PublishedPolicy,
+        Results, Spf, UsersMail, checked, pick,
     };
     use crate::settings::{
         Action, Actions, Arrangement, Domain, Domains, TemperrorAction, Verifier,
@@ -194,6 +211,7 @@ mod tests {
         dmarc: Dmarc::Other,
         from_domain: None,
         users_mail: UsersMail::No,
+        network: Network::Other,
     };
 
     /// Checks the decision for a message without an outcome of DMARC.
@@ -304,7 +322,8 @@ mod tests {
 
     #[test]
     fn action_004_has_no_outcome_when_the_checks_are_off() {
-        let results = Results::new(&checked(&[Kind::Dkim]), None, UsersMail::No);
+        let checked = checked(&[Kind::Dkim]);
+        let results = Results::new(&checked, None, UsersMail::No, Network::Other);
         let actions = Actions {
             dkim2_fail: Action::Reject,
             dmarc_reject: Action::Reject,
@@ -321,11 +340,13 @@ mod tests {
             domain: domain("void.test"),
             nd: None,
         });
-        let results = Results::new(&checked, highest.clone(), UsersMail::Yes);
+        let (users_mail, network) = (UsersMail::Yes, Network::OtherMailRefused);
+        let results = Results::new(&checked, highest.clone(), users_mail, network);
         assert_eq!(results.from_domain, Some(domain("news.sender.test")));
         // What the caller found out stays as it is.
         assert_eq!(results.highest_signature, highest);
-        assert_eq!(results.users_mail, UsersMail::Yes);
+        assert_eq!(results.users_mail, users_mail);
+        assert_eq!(results.network, network);
     }
 
     #[test]
@@ -442,6 +463,7 @@ mod tests {
         highest_signature: None,
         from_domain: None,
         users_mail: UsersMail::No,
+        network: Network::Other,
     };
 
     #[test]
