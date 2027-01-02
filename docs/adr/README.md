@@ -44,7 +44,8 @@ Decisions that shape assaytrum-milter's design and specification, with their con
 | [0038](0038-the-verifier-milter-checks-spf-for-the-helo-name-too-and-only-the-result-for-mail-from-changes-the-action.md) | The verifier milter checks SPF for the HELO name too, and only the result for MAIL FROM changes the action | Accepted |
 | [0039](0039-the-milter-warns-about-dns-after-one-minute-without-a-successful-lookup.md) | The milter warns about DNS after one minute without a successful lookup | Accepted |
 | [0040](0040-the-verifier-milter-refuses-a-message-whose-header-section-begins-with-a-space-or-a-tab.md) | The verifier milter refuses a message whose header section begins with a space or a tab | Accepted |
-| [0041](0041-the-verifier-milter-deletes-authentication-results-fields-with-the-operators-authserv-id-except-in-mail-from-internal-networks.md) | The verifier milter deletes Authentication-Results fields with the operator's authserv-id, except in mail from internal networks | Accepted |
+| [0041](0041-the-verifier-milter-deletes-authentication-results-fields-with-the-operators-authserv-id-or-an-unknown-version-except-in-mail-from-internal-networks.md) | The verifier milter deletes Authentication-Results fields with the operator's authserv-id or an unknown version, except in mail from internal networks | Accepted |
+| [0042](0042-a-dkim-signature-counts-the-same-when-its-key-is-in-test-mode.md) | A DKIM signature counts the same when its key is in test mode | Accepted |
 
 Conventions:
 - One file per decision, named `NNNN-short-title.md`, numbered in order.

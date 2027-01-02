@@ -15,7 +15,7 @@ What assaytrum-milter has to do because of assaytrum, the milter protocol and th
 
 - It signs with DKIM and DKIM2.
 - It verifies SPF, DKIM, DKIM2 and DMARC.
-- It deletes Authentication-Results fields that claim to be its own ([VFY-009](requirements.md#checking-mail), [AR-005](https://github.com/photom/assaytrum/blob/main/docs/reference/design/authentication-results.md#reading-a-field)).
+- It deletes Authentication-Results fields that claim to be its own or have an unknown version ([VFY-009](requirements.md#checking-mail), [AR-005](https://github.com/photom/assaytrum/blob/main/docs/reference/design/authentication-results.md#reading-a-field)).
 
 It depends on the published `assaytrum` crate, never on its internals.
 
