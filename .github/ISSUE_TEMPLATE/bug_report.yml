@@ -1,0 +1,84 @@
+name: Bug report
+description: assaytrum-milter does something wrong, stops, or does not work with an MTA.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. Use "Report a security vulnerability" on the new issue page instead.
+
+        Before you paste a message, a log, or a configuration file, remove real email addresses, domain names, and IP addresses. Never paste a private key, the token of the key API, or S3 credentials. Use names under `void.test` in examples, such as `sender@void.test`.
+  - type: dropdown
+    id: role
+    attributes:
+      label: Role
+      description: The role of the listener that handled the message.
+      options:
+        - Verifier milter
+        - Signer milter
+        - Both roles
+        - Neither (the start, the configuration, or the key API)
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What the milter did, including the reply to the MTA, the Authentication-Results field, or the error.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: Name the requirement, such as ACT-001, or the section of the RFC or draft, if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The configuration, the envelope, the message, and the DNS records.
+      placeholder: |
+        1. Start the milter with this configuration: ...
+        2. Send a message from sender@void.test to rcpt@void.test through Postfix
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: assaytrum-milter version
+      placeholder: 0.1.0, or a commit SHA
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      placeholder: Debian 13, or Rocky Linux 10
+    validations:
+      required: true
+  - type: input
+    id: mta
+    attributes:
+      label: MTA and its version
+      placeholder: Postfix 3.11.0, or Sendmail 8.18.1
+    validations:
+      required: true
+  - type: dropdown
+    id: store
+    attributes:
+      label: Store
+      options:
+        - No store
+        - Directory
+        - S3-compatible storage
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The log of the milter and the log of the MTA around the failure.
+      render: text

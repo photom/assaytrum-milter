@@ -25,6 +25,10 @@ There are none yet. They will come with the code, because their steps need a run
 - [Deployment scenarios with DKIM2](docs/explanation/deployment-scenarios-with-dkim2.md): the same systems when the operator uses DKIM2 too
 - [Architecture](docs/explanation/architecture.md): how the program is put together
 
+## Test scenarios
+
+The [test scenarios](docs/testing/README.md) list what the tests check. Each scenario is written before its test.
+
 ## Architecture decisions
 
-The [architecture decision records](docs/adr/README.md) say why the milter is designed this way and which other options were considered. They are outside the four types above.
+The [architecture decision records](docs/adr/README.md) say why the milter is designed this way and which other options were considered. Like the test scenarios, they are outside the four types above.

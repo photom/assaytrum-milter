@@ -7,6 +7,7 @@ How assaytrum-milter is put together. The rules are in the [requirements](../ref
 - [Overview](#overview)
 - [One server for all listeners](#one-server-for-all-listeners)
 - [Modules](#modules)
+- [Folders](#folders)
 - [A message in the verifier milter](#a-message-in-the-verifier-milter)
 - [A message in the signer milter](#a-message-in-the-signer-milter)
 - [Signing keys](#signing-keys)
@@ -103,6 +104,23 @@ flowchart TB
 | `kept` | A kept message, in memory or in a temporary file | STO-009 |
 
 `verifier` and `signer` know neither miltertrum nor the network. They reach DNS through assaytrum's `Resolver` trait and store entries through a trait of their own, which `dns` and `store` implement. Tests can then run a whole message through a role with prepared DNS answers and a store in memory. An exchange of the resolver or the store changes one module.
+
+## Folders
+
+| Path | What is there |
+|---|---|
+| `src/main.rs` | The small `main`. It reads the command line and calls the library part |
+| `src/lib.rs` | The start of the library part, which names the modules |
+| `src/<module>.rs` | One file for each module of the table above. A module with several parts has a file for each one in `src/<module>/`, such as the directory store and the S3 store in `src/store/` |
+| `tests/` | The integration tests, which use the library part like a program of its own. The DNS server and the other servers that the tests start are in `tests/support/` |
+| `tests/environment/` | What builds and starts Postfix, Sendmail and an S3-compatible server in containers (QLT-002, QLT-004) |
+| `fuzz/` | The fuzz targets, with one file for each parser of outside input in `fuzz/fuzz_targets/` (QLT-005). This is a package of its own, so that the program itself needs neither the nightly compiler nor the crates of cargo-fuzz |
+| `data/` | The copy of the Public Suffix List that the program contains (VFY-006) |
+| `packaging/` | The systemd unit, and what the `.deb` and the `.rpm` package need in addition to the program (PKG-003, PKG-006) |
+| `docs/` | The documents, with the scenarios of the tests in `docs/testing/` |
+| `.github/` | The workflows for CI and for releases, and the scripts that they run |
+
+A unit test is in the same file as the code that it tests, in a module with the name `tests`. It can then reach the private parts of its module. The settings of Cargo, the compiler and the tools that check the code are at the top, as in assaytrum.
 
 ## A message in the verifier milter
 
