@@ -57,6 +57,16 @@ pub struct Arrangement {
     pub nd: Domain,
 }
 
+/// How the verifier milter recognizes the mail that the operator's users write
+/// at one cloud ESP (OUT-001).
+#[derive(Debug, Clone)]
+pub struct UsersMailDomains {
+    /// The signing domains of the DKIM signatures that the ESP adds.
+    pub dkim_domains: Domains,
+    /// The From domains that the users may use.
+    pub from_domains: Domains,
+}
+
 /// The table `[verifier.actions]` of the configuration file, with a field for
 /// each key.
 #[derive(Debug, Clone, Default)]
