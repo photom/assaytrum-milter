@@ -75,7 +75,7 @@ A table for one role holds the settings that only this role uses. Settings that 
 
 | Key | Value | Default | Meaning | Requirement |
 |---|---|---|---|---|
-| `authserv_id` | An authserv-id of RFC 8601 §2.2 | Required for the verifier milter | The authserv-id of the operator, normally its domain name (RFC 8601 §2.5). The verifier milter writes it, and the signer milter looks for it | VFY-003, OUT-008 |
+| `authserv_id` | An authserv-id of RFC 8601 §2.2 | Required for the verifier milter | The authserv-id of the operator, normally its domain name (RFC 8601 §2.5). The verifier milter writes it, and deletes fields of others that have it. The signer milter looks for it | VFY-003, VFY-009, OUT-008 |
 | `temp_directory` | Path | `/var/tmp` | Where temporary files go | STO-009 |
 | `dns_servers` | List of IP addresses, each with an optional port, such as `"127.0.0.1"` or `"[::1]:5353"` | The servers of `/etc/resolv.conf` | The recursive servers for the checks and for the key API. The default port is 53 | RSV-001, ROT-007 |
 
@@ -174,7 +174,7 @@ The table `[field_names]` gives the names of the milter's own header fields. Bot
 | `spf`, `dkim`, `dkim2`, `dmarc` | Switch | `true` | Runs this check. `spf` stands for the checks of MAIL FROM and of the HELO name | VFY-001, VFY-007 |
 | `dmarc_rfc` | `9989` or `7489` | `9989` | The RFC that DMARC follows | VFY-004 |
 | `public_suffix_list_file` | Path | `/var/lib/assaytrum-milter/public_suffix_list.dat` | Where the milter saves the Public Suffix List, when DMARC follows RFC 7489 | VFY-006 |
-| `internal_networks` | List of networks | None | Mail from these addresses isn't checked | VFY-002 |
+| `internal_networks` | List of networks | None | Mail from these addresses isn't checked, and the milter trusts its Authentication-Results and X-Assaytrum-Sign fields | VFY-002, VFY-009, SIG-030 |
 | `trusted_signing_domains` | List of domains | None | Signing domains of others whose null body recipes the operator trusts | ACT-005, LIM-018 |
 | `accept_without_store_entry` | Switch | `false` | Accepts a message whose store entry can't be written | STO-007 |
 

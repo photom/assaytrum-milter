@@ -19,6 +19,7 @@ There are none yet. They will come with the code, because their steps need a run
 - [Key API](docs/reference/key-api.md): the requests with which a program changes the signing keys
 - [Store entry](docs/reference/store-entry.md): the format in which the milter stores original messages
 - [Telemetry](docs/reference/telemetry.md): the log entries and the metrics
+- [Threat model](docs/reference/threat-model.md): what the milter protects, the threats, and the requirement that answers each one
 
 ### [Explanation](docs/explanation/) (understanding)
 
