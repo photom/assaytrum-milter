@@ -116,6 +116,18 @@ impl RandomPart {
         }
         RandomPart(text)
     }
+
+    fn read(text: &str) -> Option<RandomPart> {
+        if text.len() != RANDOM_PART_LENGTH {
+            return None;
+        }
+        for character in text.chars() {
+            if !matches!(character, 'a'..='z' | '2'..='7') {
+                return None;
+            }
+        }
+        Some(RandomPart(text.to_owned()))
+    }
 }
 
 impl Debug for RandomPart {
@@ -177,6 +189,23 @@ impl AssaytrumId {
         })
     }
 
+    /// Reads the value of an X-Assaytrum-ID field. Spaces, tabs and line
+    /// breaks around the Assaytrum ID don't count. Anything else that isn't
+    /// an Assaytrum ID counts as none (ORG-007).
+    pub fn from_field_value(value: &[u8]) -> Option<AssaytrumId> {
+        let text = str::from_utf8(value).ok()?;
+        let mut parts = text.trim_matches([' ', '\t', '\r', '\n']).split('.');
+        let id = AssaytrumId {
+            mta_id: MtaId::new(parts.next()?).ok()?,
+            queue_id: QueueId::new(parts.next()?).ok()?,
+            random_part: RandomPart::read(parts.next()?)?,
+        };
+        match parts.next() {
+            None => Some(id),
+            Some(_) => None,
+        }
+    }
+
     /// Gives the Assaytrum ID as text. It contains the random part, so it
     /// never goes into the log (PRT-004).
     pub fn text(&self) -> String {
@@ -189,8 +218,11 @@ impl AssaytrumId {
 
 #[cfg(test)]
 mod tests {
-    use super::{AssaytrumId, InvalidPart, MtaId, QueueId, RandomFailure, RandomSource};
+    use super::{
+        AssaytrumId, InvalidPart, MtaId, QueueId, RandomFailure, RandomPart, RandomSource,
+    };
 
+    const RANDOM_PART: &str = "k7q2m5xw3rbd6taj4yhn7zcv2e";
     const EXAMPLE: &str = "mx1-company-test.4dVq2x1Tz9.k7q2m5xw3rbd6taj4yhn7zcv2e";
     const EXAMPLE_BITS: u128 = 0x57e1_a676_f6dc_423f_4c09_e60e_dfe4_55d1;
 
@@ -208,6 +240,40 @@ mod tests {
         let mta_id = MtaId::new("mx1-company-test").unwrap();
         let queue_id = QueueId::new("4dVq2x1Tz9").unwrap();
         AssaytrumId::new(mta_id, queue_id, source)
+    }
+
+    /// The text of the Assaytrum ID that a field with `value` has.
+    fn read(value: &str) -> Option<String> {
+        Some(AssaytrumId::from_field_value(value.as_bytes())?.text())
+    }
+
+    /// Checks that none of `values` has an Assaytrum ID.
+    fn assert_none_reads(values: &[String]) {
+        for value in values {
+            assert_eq!(read(value), None, "{value:?}");
+        }
+    }
+
+    /// A generator (xorshift64) that gives the same numbers in each run.
+    struct Random(u64);
+
+    impl Random {
+        /// The next value below `end`.
+        fn below(&mut self, end: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 >> 32).unwrap() % end
+        }
+
+        /// A text of 1 to `limit` characters from `characters`.
+        fn text(&mut self, characters: &[u8], limit: usize) -> String {
+            let mut text = String::new();
+            for _ in 0..=self.below(limit) {
+                text.push(char::from(characters[self.below(characters.len())]));
+            }
+            text
+        }
     }
 
     #[test]
@@ -342,5 +408,123 @@ mod tests {
         assert!(text.contains("mx1-company-test"), "{text}");
         assert!(text.contains("4dVq2x1Tz9"), "{text}");
         assert!(!text.contains("k7q2m5"), "{text}");
+    }
+
+    #[test]
+    fn entry_020_reads_the_three_parts() {
+        let id = AssaytrumId::from_field_value(EXAMPLE.as_bytes()).unwrap();
+        assert_eq!(id.mta_id, MtaId("mx1-company-test".to_owned()));
+        assert_eq!(id.queue_id, QueueId("4dVq2x1Tz9".to_owned()));
+        assert_eq!(id.random_part, RandomPart(RANDOM_PART.to_owned()));
+    }
+
+    #[test]
+    fn entry_021_reads_the_longest_id() {
+        let value = format!("{}.{}.{RANDOM_PART}", "m".repeat(63), "q".repeat(64));
+        assert_eq!(value.len(), 155);
+        assert_eq!(read(&value), Some(value));
+    }
+
+    #[test]
+    fn entry_022_refuses_a_wrong_part() {
+        assert_none_reads(&[
+            format!(".4dVq2x1Tz9.{RANDOM_PART}"),
+            format!("mx1-company-test..{RANDOM_PART}"),
+            "mx1-company-test.4dVq2x1Tz9.".to_owned(),
+            "mx1-company-test.4dVq2x1Tz9".to_owned(),
+            format!("{EXAMPLE}.a"),
+            format!("{EXAMPLE}."),
+            format!("mx1/company-test.4dVq2x1Tz9.{RANDOM_PART}"),
+            format!("mx1-company-test.4dVq/x1Tz9.{RANDOM_PART}"),
+            "mx1-company-test.4dVq2x1Tz9.k7q2m5xw3rbd6/aj4yhn7zcv2e".to_owned(),
+            format!("{}.4dVq2x1Tz9.{RANDOM_PART}", "m".repeat(64)),
+            format!("mx1-company-test.{}.{RANDOM_PART}", "q".repeat(65)),
+        ]);
+    }
+
+    #[test]
+    fn entry_023_refuses_another_random_part() {
+        let mut values = vec![
+            format!("mx1-company-test.4dVq2x1Tz9.{}", "a".repeat(25)),
+            format!("mx1-company-test.4dVq2x1Tz9.{}", "a".repeat(27)),
+        ];
+        for wrong in ["K", "0", "1", "8", "9", "="] {
+            values.push(format!(
+                "mx1-company-test.4dVq2x1Tz9.{}{wrong}",
+                "a".repeat(25)
+            ));
+        }
+        assert_none_reads(&values);
+    }
+
+    #[test]
+    fn entry_024_refuses_a_path_and_other_texts() {
+        assert_none_reads(&[
+            "../../etc/passwd".to_owned(),
+            "..".to_owned(),
+            String::new(),
+            format!("{EXAMPLE}\0"),
+            EXAMPLE.replacen('.', "/", 1),
+            EXAMPLE.replacen('.', "%2f", 1),
+        ]);
+        let mut value = EXAMPLE.as_bytes().to_vec();
+        value.push(0xff);
+        assert!(AssaytrumId::from_field_value(&value).is_none());
+    }
+
+    #[test]
+    fn entry_025_reads_each_id_that_it_makes() {
+        let characters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-";
+        // A queue ID has no hyphen.
+        let (_, letters_and_digits) = characters.split_last().unwrap();
+        let mut random = Random(25);
+        let mut longest = 0;
+        for _ in 0..10_000 {
+            let mta_id = MtaId::new(&random.text(characters, 63)).unwrap();
+            let queue_id = QueueId::new(&random.text(letters_and_digits, 64)).unwrap();
+            let mut bytes = [0; 16];
+            for byte in &mut bytes {
+                *byte = u8::try_from(random.below(256)).unwrap();
+            }
+            let made = AssaytrumId::new(mta_id, queue_id, &Fixed(Ok(bytes))).unwrap();
+            let text = made.text();
+            assert_eq!(AssaytrumId::from_field_value(text.as_bytes()), Some(made));
+            assert!(text.len() <= 155, "{text}");
+            assert_eq!(text.matches('.').count(), 2, "{text}");
+            for character in text.bytes() {
+                assert!(
+                    characters.contains(&character) || character == b'.',
+                    "{text}"
+                );
+            }
+            longest = longest.max(text.len());
+        }
+        assert!(longest > 150, "{longest}");
+    }
+
+    #[test]
+    fn entry_026_ignores_the_spaces_around_the_id() {
+        for value in [
+            format!(" {EXAMPLE}"),
+            format!("\t{EXAMPLE}"),
+            format!("\n {EXAMPLE}"),
+            format!("\r\n\t{EXAMPLE}"),
+            format!("{EXAMPLE} \t \n"),
+        ] {
+            assert_eq!(read(&value), Some(EXAMPLE.to_owned()), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn entry_028_refuses_other_white_space() {
+        assert_none_reads(&[
+            String::new(),
+            " \n".to_owned(),
+            EXAMPLE.replacen('.', ". ", 1),
+            EXAMPLE.replacen('.', ".\n", 1),
+            format!("{EXAMPLE} {EXAMPLE}"),
+            format!("\u{c}{EXAMPLE}"),
+            format!("\u{a0}{EXAMPLE}"),
+        ]);
     }
 }
