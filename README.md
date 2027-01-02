@@ -18,6 +18,7 @@ There are none yet. They will come with the code, because their steps need a run
 - [Configuration file](docs/reference/configuration.md): each setting with its values and its default
 - [Key API](docs/reference/key-api.md): the requests with which a program changes the signing keys
 - [Store entry](docs/reference/store-entry.md): the format in which the milter stores original messages
+- [Telemetry](docs/reference/telemetry.md): the log entries and the metrics
 
 ### [Explanation](docs/explanation/) (understanding)
 

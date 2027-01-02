@@ -256,6 +256,8 @@ The table `[store.s3]` belongs to the type `"s3"`:
 
 ## Log and metrics
 
+[Telemetry](telemetry.md) lists the log entries and the metrics.
+
 | Key | Value | Default | Meaning | Requirement |
 |---|---|---|---|---|
 | `log.format` | `"text"` or `"json"` | `"text"` | The form of the log | LOG-002 |

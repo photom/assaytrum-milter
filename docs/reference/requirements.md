@@ -336,6 +336,8 @@ Operators change their signing keys regularly (practices draft §3.5). The keys 
 
 ### Logs and metrics
 
+[Telemetry](telemetry.md) lists the log entries and the metrics, and has the rules for their levels and values.
+
 | ID | Requirement |
 |---|---|
 | LOG-001 | For each message, the milter writes one log entry with the role, the MTA-ID, the queue ID, the action and the time it took. The verifier milter adds each result with its reason, and whether the message is users' mail. The signer milter adds the mail type, the signing domain of each signature that it made, and whether it wrote a new MAIL FROM. |

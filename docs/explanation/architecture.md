@@ -95,7 +95,7 @@ flowchart TB
 | `store` | Reads and writes store entries in a directory or in S3 | STO-001 to STO-008 |
 | `http` | The HTTP client for S3, the Public Suffix List and the metrics | STO-004, LOG-003 |
 | `key_api` | The key API and the key directory | ROT-002 to ROT-009, LIM-025, LIM-026 |
-| `telemetry` | The log and the metrics | LOG-001 to LOG-004 |
+| `telemetry` | The log and the metrics ([Telemetry](../reference/telemetry.md)) | LOG-001 to LOG-004 |
 | `verifier` | Runs the checks on a message, and decides on its store entry and its header fields | VFY-001 to VFY-006, OUT-001 to OUT-008, SIG-030 |
 | `signer` | Decides which signatures a message gets, and makes them | SIG-001 to SIG-030, ROT-010 |
 | `settings` | The checked settings, as types that hold only valid values | LIM-001 to LIM-024 |
