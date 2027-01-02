@@ -60,7 +60,7 @@ In these scenarios, "the example ID" is `mx1-company-test.4dVq2x1Tz9.k7q2m5xw3rb
 | ENTRY-063 | unit | A message with three fields of the name that the operator set for X-Assaytrum-ID, one of them in small letters and one in capital letters, between other fields | the message is written | the three fields are left out. The others keep their order | [ORG-006](../reference/requirements.md#original-messages), [CFG-007](../reference/requirements.md#configuration) |
 | ENTRY-064 | unit | Two header fields, and no body | the message is written | the two fields and an empty line | [The message](../reference/store-entry.md#the-message) |
 | ENTRY-065 | unit | A body in three parts, with a NUL, a CR and an LF alone, bytes over 127, and no line break at its end | the message is written | the body follows the empty line, byte for byte | [ORG-002](../reference/requirements.md#original-messages), [The message](../reference/store-entry.md#the-message) |
-| ENTRY-066 | unit | A message over `store_entry_size` | the message is written | the header fields and the empty line, and no body | [LIM-001](../reference/requirements.md#limits), [The message](../reference/store-entry.md#the-message) |
+| ENTRY-066 | unit | A message with as many bytes as `store_entry_size`, messages that the first, a middle or the last part of the body brings over it, and one whose header fields alone are over it | the message is written | the first one is complete. Of the others, the header fields and the empty line are written, and no body | [LIM-001](../reference/requirements.md#limits), [The message](../reference/store-entry.md#the-message) |
 
 ## Read a store entry
 
