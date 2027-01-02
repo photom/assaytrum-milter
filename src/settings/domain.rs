@@ -36,4 +36,16 @@ impl Domains {
     pub fn contains(&self, domain: &Domain) -> bool {
         self.0.contains(&domain.0)
     }
+
+    /// Whether the list has `domain` or a parent of it.
+    pub fn cover(&self, domain: &Domain) -> bool {
+        let mut name = domain.0.as_str();
+        while !self.0.contains(name) {
+            let Some((_, parent)) = name.split_once('.') else {
+                return false;
+            };
+            name = parent;
+        }
+        true
+    }
 }

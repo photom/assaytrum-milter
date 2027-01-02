@@ -17,6 +17,8 @@ pub struct Results {
     pub dkim2: Dkim2,
     /// The result of DMARC.
     pub dmarc: Dmarc,
+    /// The From domain, or `None` when the From fields give no single one.
+    pub from_domain: Option<Domain>,
 }
 
 /// The result of SPF.
@@ -116,7 +118,7 @@ impl From<Action> for Asked {
     }
 }
 
-/// Picks the action for a message. It doesn't know ACT-011 to ACT-013,
+/// Picks the action for a message. It doesn't know ACT-011, ACT-012,
 /// ACT-015, ACT-018, OUT-003 and OUT-005 yet, so nothing may call it before it
 /// does.
 pub fn pick(results: &Results, settings: &Verifier) -> Picked {
@@ -124,7 +126,7 @@ pub fn pick(results: &Results, settings: &Verifier) -> Picked {
     let mut asked = Vec::new();
     asked.extend(spf(results.spf, actions));
     asked.extend(dkim2(&results.dkim2, settings));
-    asked.extend(dmarc::asked(results.dmarc, actions));
+    asked.extend(dmarc::asked(results, settings));
     asked.sort();
     let decision = match asked.first() {
         Some((Asked::Reject, outcome)) => {
@@ -216,6 +218,7 @@ mod tests {
             spf,
             dkim2,
             dmarc: Dmarc::Other,
+            from_domain: None,
         };
         check_all(&results, actions, decision, outcomes);
     }
@@ -355,6 +358,7 @@ mod tests {
             spf: Spf::Other,
             dkim2: Dkim2::Localpass(recipes),
             dmarc: Dmarc::Other,
+            from_domain: None,
         };
         check_settings(&results, &settings, decision, outcomes);
     }
@@ -433,6 +437,7 @@ mod tests {
             policy: Policy::Reject,
             test_mode: false,
         }),
+        from_domain: None,
     };
 
     #[test]
@@ -482,6 +487,7 @@ mod tests {
             spf: Spf::Temperror,
             dkim2: Dkim2::Temperror,
             dmarc: Dmarc::Temperror(None),
+            from_domain: None,
         };
         let actions = Actions {
             dmarc_quarantine: Action::Reject,
