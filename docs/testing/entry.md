@@ -48,6 +48,7 @@ In these scenarios, "the example ID" is `mx1-company-test.4dVq2x1Tz9.k7q2m5xw3rb
 | ENTRY-041 | unit | An Assaytrum ID with 155 characters, the reason for an arrangement with null body recipes, a message over `store_entry_size`, and a size of 1,073,741,824 | the block is written | the six lines have 296 bytes, and the block has 512 | [The block](../reference/store-entry.md#the-block), [LIM-001](../reference/requirements.md#limits) |
 | ENTRY-042 | unit | Each of the four reasons | the block is written | the line `reason:` has `pass`, `null_body_recipe`, `arrangement`, and `arrangement, null_body_recipe` | [ORG-001](../reference/requirements.md#original-messages), [The block](../reference/store-entry.md#the-block) |
 | ENTRY-043 | unit | The times 1,798,761,600 and 1,835,481,599 in seconds since 1970 | the block is written | the line `time:` has `2027-01-01T00:00:00Z` and `2028-02-29T23:59:59Z` | [The block](../reference/store-entry.md#the-block) |
+| ENTRY-044 | unit | The seconds 0, 253,402,300,799 and 253,402,300,800 since 1970 | each becomes a time of a store entry | `1970-01-01T00:00:00Z` and `9999-12-31T23:59:59Z`. The third one gives none, because its year has five digits | [The block](../reference/store-entry.md#the-block) |
 
 ## Write the message
 
