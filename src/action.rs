@@ -2,17 +2,19 @@
 
 #[cfg(test)]
 mod checked;
+mod dkim2;
 mod dmarc;
 mod exemption;
 mod reply;
 mod spf;
 
+pub use dkim2::Dkim2;
 pub use dmarc::{Dmarc, Policy, PublishedPolicy};
 pub use exemption::{HighestSignature, UsersMail};
 pub use reply::Reply;
 pub use spf::Spf;
 
-use crate::settings::{Action, Domain, TemperrorAction, Verifier};
+use crate::settings::{Action, Domain, Verifier};
 
 /// What the checks of a message say, as far as an action depends on it.
 #[derive(Debug, Clone)]
@@ -30,27 +32,6 @@ pub struct Results {
     pub from_domain: Option<Domain>,
     /// Whether the message is users' mail (OUT-002).
     pub users_mail: UsersMail,
-}
-
-/// The result of DKIM2.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Dkim2 {
-    /// PASS.
-    Pass,
-    /// LOCALPASS, with the signing domain of each null body recipe. `None`
-    /// stands for a name without a lookup form, which no operator can trust.
-    Localpass(Vec<Option<Domain>>),
-    /// FAIL, only because the signature is missing that `nd=` of the highest
-    /// one announces. It has the null body recipes too.
-    AwaitingSignature(Vec<Option<Domain>>),
-    /// FAIL for any other reason.
-    Fail,
-    /// PERMERROR.
-    Permerror,
-    /// TEMPERROR.
-    Temperror,
-    /// A result without an outcome, or the check is turned off.
-    Other,
 }
 
 /// Something that an action applies to. Outcomes with the same action are in
@@ -136,7 +117,7 @@ pub fn pick(results: &Results, settings: &Verifier) -> Picked {
         asked.extend(spf::asked(results.spf, actions));
         asked.extend(dmarc::asked(results, settings));
     }
-    asked.extend(dkim2(results, settings));
+    asked.extend(dkim2::asked(results, settings));
     if results.users_mail == UsersMail::Unknown {
         asked.push((Asked::Defer, Outcome::UsersMailUnknown));
     }
@@ -160,47 +141,6 @@ pub fn pick(results: &Results, settings: &Verifier) -> Picked {
         outcomes.push(outcome);
     }
     Picked { decision, outcomes }
-}
-
-/// What the result of DKIM2 asks for.
-fn dkim2(results: &Results, settings: &Verifier) -> Option<(Asked, Outcome)> {
-    let actions = &settings.actions;
-    let fail = Some((actions.dkim2_fail.into(), Outcome::Dkim2Fail));
-    match &results.dkim2 {
-        Dkim2::AwaitingSignature(_) if !exemption::is_arranged(results, settings) => fail,
-        Dkim2::Localpass(recipes) | Dkim2::AwaitingSignature(recipes) => {
-            if all_trusted(recipes, settings) {
-                return None;
-            }
-            let asked = actions.dkim2_untrusted_localpass.into();
-            Some((asked, Outcome::Dkim2Untrusted))
-        }
-        Dkim2::Fail => fail,
-        Dkim2::Permerror => Some((actions.dkim2_permerror.into(), Outcome::Dkim2Permerror)),
-        Dkim2::Temperror => {
-            let asked = match actions.dkim2_temperror {
-                TemperrorAction::Defer => Asked::Defer,
-                TemperrorAction::Accept => Asked::Accept,
-            };
-            Some((asked, Outcome::Dkim2Temperror))
-        }
-        Dkim2::Pass | Dkim2::Other => None,
-    }
-}
-
-/// Whether each null body recipe comes from a signing domain that the operator
-/// trusts. Its own signing domains always count as trusted (ACT-005).
-fn all_trusted(recipes: &[Option<Domain>], settings: &Verifier) -> bool {
-    for recipe in recipes {
-        let Some(domain) = recipe else {
-            return false;
-        };
-        let own = settings.signing_domains.contains(domain);
-        if !own && !settings.trusted_signing_domains.contains(domain) {
-            return false;
-        }
-    }
-    true
 }
 
 /// What a temporary error asks for, when it hides a result that would have

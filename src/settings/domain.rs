@@ -9,7 +9,7 @@ use std::collections::HashSet;
 pub struct Domain(String);
 
 impl Domain {
-    /// Takes a name from the configuration file or from a result of assaytrum.
+    /// Takes a name as somebody wrote it, such as in the configuration file.
     pub fn new(name: &str) -> Result<Domain, DomainError> {
         // RFC 5891 §5.2 leaves it to the program to change the case first. Each
         // label is a word of its own: the lowercase form of a Greek sigma
@@ -19,6 +19,15 @@ impl Domain {
             labels.push(label.to_lowercase());
         }
         Ok(Domain(lookup_form(&labels.join("."))?))
+    }
+
+    /// Takes a name from a result of assaytrum, or gives `None` when the name
+    /// has no lookup form.
+    pub fn from_result(domain: &assaytrum::Domain) -> Option<Domain> {
+        match &domain.lookup {
+            Some(name) => Domain::new(name).ok(),
+            None => None,
+        }
     }
 }
 
