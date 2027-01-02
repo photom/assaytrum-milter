@@ -1,5 +1,5 @@
 //! The messages to which the actions for SPF and DMARC don't apply (ACT-011,
-//! ACT-012, ACT-018, OUT-005).
+//! ACT-012, ACT-018, OUT-005), and those that OUT-006 doesn't refuse.
 
 use super::{Dkim2, Results, dkim2::all_trusted};
 use crate::settings::{Domain, TemperrorAction, Verifier};
@@ -27,18 +27,32 @@ pub enum UsersMail {
 /// Whether the actions for SPF and DMARC don't apply to the message. While a
 /// temporary error hides this, they are left out too (ACT-018).
 pub(super) fn is_exempt(results: &Results, settings: &Verifier) -> bool {
+    let proven = match &results.dkim2 {
+        Dkim2::Pass => is_own(results, settings),
+        Dkim2::Localpass(recipes) => is_own(results, settings) && all_trusted(recipes, settings),
+        Dkim2::AwaitingSignature(_)
+        | Dkim2::Fail
+        | Dkim2::Permerror
+        | Dkim2::Temperror
+        | Dkim2::Other => false,
+    };
+    proven || is_expected(results, settings)
+}
+
+/// Whether the message is mail that OUT-006 doesn't refuse: users' mail, or a
+/// message under an arrangement. A temporary error that leaves out the actions
+/// for SPF and DMARC leaves out the refusal too (ACT-018).
+pub(super) fn is_expected(results: &Results, settings: &Verifier) -> bool {
     if results.users_mail != UsersMail::No {
         return true;
     }
     let defers = settings.actions.dkim2_temperror == TemperrorAction::Defer;
     match &results.dkim2 {
-        Dkim2::Pass => is_own(results, settings),
-        Dkim2::Localpass(recipes) => is_own(results, settings) && all_trusted(recipes, settings),
         Dkim2::AwaitingSignature(_) => is_arranged(results, settings),
         // When the operator accepts a TEMPERROR, a sender could get around the
         // actions with a signing domain whose DNS doesn't answer.
         Dkim2::Temperror => defers && (is_own(results, settings) || is_arranged(results, settings)),
-        Dkim2::Fail | Dkim2::Permerror | Dkim2::Other => false,
+        Dkim2::Pass | Dkim2::Localpass(_) | Dkim2::Fail | Dkim2::Permerror | Dkim2::Other => false,
     }
 }
 
