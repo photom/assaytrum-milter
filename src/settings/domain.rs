@@ -1,0 +1,39 @@
+//! Domain names, and the lists of them that an operator sets.
+
+use assaytrum::{DomainError, lookup_form};
+use std::collections::HashSet;
+
+/// A domain name in the form in which two of them are compared. Names that
+/// differ only in case are equal, and so are an A-label and its U-label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Domain(String);
+
+impl Domain {
+    /// Takes a name from the configuration file or from a result of assaytrum.
+    pub fn new(name: &str) -> Result<Domain, DomainError> {
+        // RFC 5891 §5.2 leaves it to the program to change the case first. Each
+        // label is a word of its own: the lowercase form of a Greek sigma
+        // depends on whether it ends one.
+        let mut labels = Vec::new();
+        for label in name.split('.') {
+            labels.push(label.to_lowercase());
+        }
+        Ok(Domain(lookup_form(&labels.join("."))?))
+    }
+}
+
+/// A list of domain names.
+#[derive(Debug, Clone, Default)]
+pub struct Domains(HashSet<String>);
+
+impl Domains {
+    /// Adds `domain` to the list.
+    pub fn insert(&mut self, domain: Domain) {
+        self.0.insert(domain.0);
+    }
+
+    /// Whether the list has `domain`. Its subdomains are other domains.
+    pub fn contains(&self, domain: &Domain) -> bool {
+        self.0.contains(&domain.0)
+    }
+}

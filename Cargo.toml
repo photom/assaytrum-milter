@@ -8,6 +8,10 @@ repository = "https://github.com/photom/assaytrum-milter"
 # A release is a program with its packages (PKG-001, PKG-003), not a crate.
 publish = false
 
+[dependencies]
+# The checks and the signatures (ENV-006).
+assaytrum = "0.1.3"
+
 [lints.rust]
 unsafe_code = "forbid"
 missing_docs = "warn"

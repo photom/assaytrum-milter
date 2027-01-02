@@ -1,5 +1,9 @@
 //! The checked settings (CFG-001).
 
+mod domain;
+
+pub use domain::{Domain, Domains};
+
 /// What the operator wants to happen to a message after an outcome (ACT-002).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Action {
@@ -25,6 +29,18 @@ pub enum TemperrorAction {
     Accept,
 }
 
+/// What the verifier milter needs to pick the action for a message.
+#[derive(Debug, Clone)]
+pub struct Verifier {
+    /// The operator's actions.
+    pub actions: Actions,
+    /// The operator's own signing domains.
+    pub signing_domains: Domains,
+    /// The signing domains of others whose null body recipes the operator
+    /// trusts (ACT-005).
+    pub trusted_signing_domains: Domains,
+}
+
 /// The table `[verifier.actions]` of the configuration file, with a field for
 /// each key.
 #[derive(Debug, Clone, Default)]
@@ -35,6 +51,8 @@ pub struct Actions {
     pub dkim2_fail: Action,
     /// The action for DKIM2 PERMERROR (ACT-001).
     pub dkim2_permerror: Action,
+    /// The action for an untrusted DKIM2 LOCALPASS (ACT-005).
+    pub dkim2_untrusted_localpass: Action,
     /// What happens on DKIM2 TEMPERROR (ACT-004).
     pub dkim2_temperror: TemperrorAction,
     /// The action for DMARC `fail` under the effective policy `quarantine`
