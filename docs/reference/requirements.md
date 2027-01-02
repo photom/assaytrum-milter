@@ -22,6 +22,7 @@ A section number without a document, and "draft-12", mean [draft-ietf-dkim-dkim2
   - [Signing](#signing)
   - [The next DKIM2 signature](#the-next-dkim2-signature)
   - [Recipients](#recipients)
+  - [Key rotation](#key-rotation)
   - [DNS](#dns)
 - [Non-functional requirements](#non-functional-requirements)
   - [Failures and time](#failures-and-time)
@@ -61,12 +62,14 @@ In scope:
 - The next DKIM2 signature on received mail that goes on to a cloud mailbox, another mail system or a mailing list, changed or not
 - A new MAIL FROM for changed mail to cloud mailboxes, or the tag `nd=` by arrangement with the ESP
 - Original messages in a directory or in S3-compatible storage
+- A REST API with which a program of the operator changes the signing keys
 
 Out of scope:
 
 - Changing a message for the operator, such as a footer, a subject tag or a new From field. The list software or the filter does that.
 - Rewriting MAIL FROM for a forward to another mail system or for a mailing list. An MTA or the list software does that. The MTAs also keep the list of domains that support DKIM2.
 - Splitting a message by its recipients. An MTA does that before the signer milter gets the message (SIG-020).
+- Making keys and publishing them in DNS. The operator or its rotation system does that ([Key rotation](#key-rotation)).
 - DMARC aggregate and failure reports
 - Passing a bounce on to the outside sender (draft-12 §16.3), and checking which message a bounce reports (§16.4). assaytrum reads no MIME structure.
 - ARC, BIMI, Sender ID and ADSP
@@ -104,10 +107,10 @@ Out of scope:
 |---|---|
 | CFG-001 | The settings are in one TOML file. [Configuration file](configuration.md) lists them. An unknown key, a missing setting that has no default, or a value outside its range stops the start with an error that names the key. |
 | CFG-002 | A command makes the same check as the start (CFG-006) without starting the milter. It also checks the access to the store and to the directories that the settings name. |
-| CFG-003 | On `SIGHUP`, the milter reads the file and the keys again and closes no connection. When the new settings have an error, it keeps the old ones and logs the error. The form of the log (LOG-002) and the settings of the metrics (LOG-003) need a restart, so a change to them counts as an error too. |
-| CFG-004 | Private keys and the S3 credentials are in files of their own, never in the TOML file or on the command line. The milter refuses such a file when users other than its owner and its group can read it. |
+| CFG-003 | On `SIGHUP`, the milter reads the file, the key files and the token of the key API (ROT-003) again and closes no connection. When the new settings have an error, it keeps the old ones and logs the error. The form of the log (LOG-002), the settings of the metrics (LOG-003) and the other settings of the key API need a restart, so a change to them counts as an error too. |
+| CFG-004 | Private keys, the S3 credentials and the token of the key API are in files of their own, never in the TOML file or on the command line. The milter refuses such a file when users other than its owner and its group can read it. |
 | CFG-005 | A setting belongs to the process or to one role. Only the address, the role, the mail type (ROL-005) and the MTA-ID (ORG-004) belong to a listener. An operator that needs different settings for two listeners of one role runs a second process with its own file ([ADR 0021](../adr/0021-a-listener-has-only-its-address-role-mail-type-and-mta-id-and-all-other-settings-belong-to-a-role-or-the-process.md)). |
-| CFG-006 | The check of the settings is strict. The milter takes a value only in the form that [Configuration file](configuration.md#values) gives, and never corrects or ignores one. Settings that contradict each other are errors too, and so are settings that can't have an effect. The same document lists [these rules](configuration.md#rules-between-settings). With a listener of the signer milter, the milter also signs a test message for each signing domain and verifies the signatures. It reports all errors that it finds, and only warns when it can't know whether a setting is wrong ([ADR 0026](../adr/0026-the-check-of-the-configuration-file-is-strict.md)). |
+| CFG-006 | The check of the settings is strict. The milter takes a value only in the form that [Configuration file](configuration.md#values) gives, and never corrects or ignores one. Settings that contradict each other are errors too, and so are settings that can't have an effect. The same document lists [these rules](configuration.md#rules-between-settings). With a listener of the signer milter, the milter also signs a test message for each signing domain that has keys, and verifies the signatures. It reports all errors that it finds, and only warns when it can't know whether a setting is wrong ([ADR 0026](../adr/0026-the-check-of-the-configuration-file-is-strict.md)). |
 | CFG-007 | The operator can set other names for the X-Assaytrum-ID field (ORG-005) and the X-Assaytrum-Sign field (SIG-028). Each name begins with `X-`, because DKIM2 leaves fields with such a name out of its hashes (draft-12 §4). The verifier milter and the signer milter need the same names. Otherwise the signer milter finds no store entry (SIG-008), and the Assaytrum ID leaves the operator's systems. The documents use the default names ([ADR 0034](../adr/0034-the-operator-can-set-the-names-of-the-milters-own-header-fields-and-each-name-begins-with-x.md)). |
 
 ### Checking mail
@@ -275,6 +278,23 @@ A message that came in with DKIM2 needs another signature when something behind 
 | SIG-013 | A mailing list needs one recipient per transaction at the signer milter. The recipients of a list normally aren't in To or Cc, so a list that sends to several of them in one transaction would never get a DKIM2 signature (SIG-007). The how-to guide states this as a requirement for lists and shows the setting of the MTA in front of the signer milter. |
 | SIG-020 | A transaction has only one MAIL FROM, so all its recipients have to need the same one. On a listener for relayed mail, when MAIL FROM is the address of the outside sender, the first recipient decides which kind the transaction takes: recipient domains with a new MAIL FROM (SIG-018), those with the same domain in `nd=` (SIG-019), or all others. The signer milter refuses each recipient of another kind with 452 4.5.3 and logs its domain. It hasn't seen the header fields at this point, so this also applies to mail without DKIM2. The MTA sends the message to the refused recipient later. To avoid the delay, the MTA in front of the signer milter uses a route of its own for each kind, by the domain of the recipient. The how-to guide shows this for Postfix and for Sendmail ([ADR 0011](../adr/0011-the-mta-splits-relayed-mail-by-recipient-domain-and-the-signer-milter-refuses-mixed-recipients-with-452.md)). |
 
+### Key rotation
+
+Operators change their signing keys regularly (practices draft §3.5). The keys of a signing domain are in files, or they come through the key API. With the API, a program of the operator makes each key, publishes the public key in DNS and sends the private key to each signer milter. These documents call this program the rotation system. [Key API](key-api.md) specifies the requests and the answers, and the architecture shows [a rotation with two hosts](../explanation/architecture.md#signing-keys).
+
+| ID | Requirement |
+|---|---|
+| ROT-001 | For each signing domain, the operator chooses whether the keys are in files that the configuration file names, or come through the key API. A signing domain never has keys of both kinds. Keys in files change with `SIGHUP` (CFG-003; [ADR 0035](../adr/0035-each-signer-milter-has-a-rest-api-for-its-signing-keys-and-a-web-server-in-front-of-it-handles-tls.md)). |
+| ROT-002 | The key API is a REST API over HTTP. Each process with a listener of the signer milter serves its own. The rotation system can add a key or replace one, list the keys, select those that sign, and remove one. The API reaches only signing domains whose keys come through it. |
+| ROT-003 | The key API has no TLS, and its requests carry private keys. It therefore listens only on a loopback address, such as `127.0.0.1`. When the rotation system is on another host, the operator runs a web server such as Apache or NGINX next to the signer milter. The web server handles TLS and certificates and passes the requests on. Each request also needs a token, because every program on the host can reach the address. The milter reads the token from a file (CFG-004). |
+| ROT-004 | The signer milters of an operator don't know about each other. When several hosts sign for a domain, the rotation system sends each request to every host and compares the lists of keys that they give. It can repeat a request without harm, because the same key or the same selection again changes nothing. |
+| ROT-005 | The milter saves each change in its key directory before it answers. It writes a file under a temporary name, syncs it to the disk, renames it and syncs the directory. After a restart, it signs with the saved selection. Two processes can't use the same key directory: the second one doesn't start. |
+| ROT-006 | A new key doesn't sign until it is selected. One request names all keys that sign for the domain, and says for each one whether it signs with DKIM, DKIM2 or both (SIG-001). The selection holds for each SMTP session that begins after the answer. A session that is already open keeps its keys until it ends. |
+| ROT-007 | Before a selection takes effect, the milter checks it like keys in files (CFG-006). It also signs a test message with each selected key alone, and verifies it with the key record in DNS, without using its cache. When a signature doesn't verify or DNS gives no answer, the old selection stays. The rotation system therefore publishes a key before it selects the key. When it changes the record of an old selector, it also waits until the TTL of the old record has passed, because other DNS servers can still have that record. The milter can't see this ([ADR 0036](../adr/0036-the-key-api-selects-only-keys-that-are-in-dns-and-takes-a-new-key-under-an-old-selector-after-14-days.md)). |
+| ROT-008 | The milter refuses to replace or remove a key that is selected. |
+| ROT-009 | A rotation system can use a few selectors in turn, such as `key1`, `key2` and `key3`. Mail that the old key of a selector has signed can still be on its way, and a DKIM2 signature can pass for 14 days (§14.3). The milter therefore refuses a new key under this selector until 14 days after the old one was last selected. It remembers this time also when the old key was removed. A request can ask for an earlier change, for example because somebody has stolen the key. A key that was never selected can be replaced at any time. Reusing a selector departs from the practices draft §3.5, which says that selector names SHOULD NOT be reused: a receiver can't tell a forged message from one that the old key has signed. A new selector for each key follows the practices draft (ADR 0036). |
+| ROT-010 | A signing domain whose keys come through the key API can have no selected key, for example after the first start. The signer milter then defers each message that would get a signature of this domain, with 451 4.3.0. Without the signature, the message could fail DMARC. SIG-003 and SIG-004 choose the signing domain as if it had keys. |
+
 ### DNS
 
 | ID | Requirement |
@@ -307,10 +327,12 @@ A message that came in with DKIM2 needs another signature when something behind 
 | ID | Requirement |
 |---|---|
 | PRT-001 | The milter runs as a user of its own without privileges. |
-| PRT-002 | Only that user can read the store entries in a directory and the temporary files, because they hold whole messages. |
+| PRT-002 | Only that user can read the store entries in a directory, the temporary files and the key directory, because they hold whole messages and private keys. |
 | PRT-003 | Whoever can write to the store can make the signer milter sign a message that nobody checked. The documents say so and show how to give write access to the verifier milter alone. |
-| PRT-004 | The log holds domains, queue IDs and results. It holds no addresses, no client IP address, no message text, and no random part of an Assaytrum ID. An operator can turn on traces, which hold header fields. |
+| PRT-004 | The log holds domains, queue IDs, results, and the selectors and fingerprints of keys. It holds no addresses, no client IP address, no message text, and no random part of an Assaytrum ID. An operator can turn on traces, which hold header fields. |
 | PRT-005 | The connection to the MTA has no encryption or login. The default listener address is `127.0.0.1`, and the documents say to use a firewall for other addresses. |
+| PRT-006 | No answer of the key API, no log entry and no trace holds a private key or the token. |
+| PRT-007 | Whoever has the token can decide with which keys the signer milter signs for the domains of the key API. The documents say that the token needs the same protection as a private key. |
 
 ### Logs and metrics
 
@@ -319,6 +341,7 @@ A message that came in with DKIM2 needs another signature when something behind 
 | LOG-001 | For each message, the milter writes one log entry with the role, the MTA-ID, the queue ID, the action and the time it took. The verifier milter adds each result with its reason, and whether the message is users' mail. The signer milter adds the mail type, the signing domain of each signature that it made, and whether it wrote a new MAIL FROM. |
 | LOG-002 | The log goes to the standard output, as text or as JSON. |
 | LOG-003 | The milter offers the metrics of miltertrum over OpenTelemetry. It adds counts of results, actions, signatures and refused recipients (SIG-020), and the time and failures of DNS and the store. |
+| LOG-004 | For each request that changes the keys of a signing domain, and for each request that the key API refuses, the milter writes one log entry. It has the kind of request, the signing domain, the selector, the fingerprint of the key and the result. |
 
 ### Packages
 
@@ -339,9 +362,10 @@ A message that came in with DKIM2 needs another signature when something behind 
 | QLT-002 | CI sends mail through the newest Postfix and Sendmail, built from source, with both roles and the three mail types, and checks the result with assaytrum. |
 | QLT-003 | CI starts the program on the four versions that ENV-001 names for CI. |
 | QLT-004 | Tests of the S3 store run against an S3-compatible server in a container. Test names are under `.test`, and no test needs the internet. |
-| QLT-005 | Parsers of outside input, such as the Assaytrum ID, store entries, DNS answers and S3 answers, have fuzz targets. |
+| QLT-005 | Parsers of outside input, such as the Assaytrum ID, store entries, DNS answers, S3 answers and the requests to the key API, have fuzz targets. |
 | QLT-006 | The code follows the style and the size limits of assaytrum. |
 | QLT-007 | Tests run the resolver against a DNS server of their own. It sends forged, cut, late and malformed answers, and covers each rule of RSV-001 to RSV-009. |
+| QLT-008 | Tests send each request of [Key API](key-api.md) over HTTP, and cover each rule of ROT-001 to ROT-010 and each error. The DNS server of QLT-007 answers the questions about key records. |
 
 ## Limits
 
@@ -361,7 +385,7 @@ These are settings with a default and a range. A value outside the range is an e
 | LIM-010 | `recipient_count`, in one transaction | 1,000 | 1 to 100,000 | 452 4.5.3 for each further RCPT TO |
 | LIM-011 | `added_field_size`, bytes of one added field | 60,000 | 4,096 to 1,048,576 | The signer milter leaves the field out and goes on as in SIG-008. The [constraints](constraints.md#added-header-fields-and-the-next-hop) say why |
 | LIM-012 | Signing domains. The signer milter needs at least one | The operator sets them | 0 to 100,000 | An error at the start |
-| LIM-013 | Keys of one signing domain. The signer milter needs at least one for each | The operator sets them | 0 to 16 | An error at the start |
+| LIM-013 | Keys of one signing domain, selected or not. When they are in files, the signer milter needs at least one | The operator sets them | 0 to 16 | An error at the start. The key API refuses a new key |
 | LIM-014 | `max_connections` | 10,000 | 1 to 1,000,000 | miltertrum closes the new connection |
 | LIM-015 | Signing domains of cloud ESPs (OUT-001) | The operator sets them | 0 to 100,000 | An error at the start |
 | LIM-016 | Recipient domains with a new MAIL FROM or `nd=` (SIG-018, SIG-019) | The operator sets them | 0 to 100,000 | An error at the start |
@@ -371,13 +395,15 @@ These are settings with a default and a range. A value outside the range is an e
 | LIM-023 | `message_memory`, bytes of one kept message in memory (STO-009) | 256 KiB | 0 to 16 MiB | The message goes into a temporary file |
 | LIM-024 | `shutdown_time`, for a command of the MTA that the milter still works on 5 seconds after `SIGTERM`, such as the end-of-message stage (FAI-004) | 30 s | 1 s to 300 s | The milter closes the connections that are still open. The MTA then acts as for a milter that is down (FAI-005) |
 
-These sizes are fixed:
+These limits are fixed:
 
 | ID | What | Range |
 |---|---|---|
 | LIM-020 | MTA-ID | 1 to 63 letters, digits and hyphens. In a host name from the macro `j`, each dot becomes a hyphen, and only the first 63 characters count |
 | LIM-021 | Queue ID | 1 to 64 letters and digits, with their case kept |
 | LIM-022 | Random part | 26 characters of base32 (RFC 4648 §6), with small letters and without padding |
+| LIM-025 | The body of a request to the key API | At most 16,384 bytes |
+| LIM-026 | Connections to the key API | At most 16 at the same time. A client has 10 seconds to send a request |
 
 A whole Assaytrum ID has at most 155 characters. It fits in a file name (255 bytes on the usual Linux file systems) and in an S3 key (1,024 bytes).
 
