@@ -38,6 +38,18 @@ impl From<&CheckResults> for Dmarc {
     }
 }
 
+/// The From domain, or `None` when the From fields give no single one or DMARC
+/// is turned off.
+pub(super) fn from_domain(checked: &CheckResults) -> Option<Domain> {
+    match &checked.dmarc {
+        Some(DmarcResult {
+            author_domain: Some(domain),
+            ..
+        }) => Domain::from_result(domain),
+        _ => None,
+    }
+}
+
 /// The DMARC policy that a domain publishes for a message: the value of the
 /// policy tag that applied, and the test mode (ACT-008).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -2,6 +2,8 @@
 
 #[cfg(test)]
 mod checked;
+#[cfg(test)]
+mod combinations;
 mod dkim2;
 mod dmarc;
 mod exemption;
@@ -15,6 +17,7 @@ pub use reply::Reply;
 pub use spf::Spf;
 
 use crate::settings::{Action, Domain, Verifier};
+use assaytrum::CheckResults;
 
 /// What the checks of a message say, as far as an action depends on it.
 #[derive(Debug, Clone)]
@@ -32,6 +35,26 @@ pub struct Results {
     pub from_domain: Option<Domain>,
     /// Whether the message is users' mail (OUT-002).
     pub users_mail: UsersMail,
+}
+
+impl Results {
+    /// Reads the results of a check. The caller finds out the highest DKIM2
+    /// signature and whether the message is users' mail, because both need more
+    /// than these results.
+    pub fn new(
+        checked: &CheckResults,
+        highest_signature: Option<HighestSignature>,
+        users_mail: UsersMail,
+    ) -> Results {
+        Results {
+            spf: checked.into(),
+            dkim2: checked.into(),
+            highest_signature,
+            dmarc: checked.into(),
+            from_domain: dmarc::from_domain(checked),
+            users_mail,
+        }
+    }
 }
 
 /// Something that an action applies to. Outcomes with the same action are in
@@ -155,11 +178,13 @@ fn on_temperror(action: Action) -> Asked {
 #[cfg(test)]
 mod tests {
     use super::{
-        Decision, Dkim2, Dmarc, Outcome, Policy, PublishedPolicy, Results, Spf, UsersMail, pick,
+        Decision, Dkim2, Dmarc, HighestSignature, Outcome, Policy, PublishedPolicy, Results, Spf,
+        UsersMail, checked, pick,
     };
     use crate::settings::{
         Action, Actions, Arrangement, Domain, Domains, TemperrorAction, Verifier,
     };
+    use assaytrum::{CheckResults, Kind};
 
     /// The results of a message without an outcome.
     pub(super) const NOTHING: Results = Results {
@@ -268,6 +293,39 @@ mod tests {
             ..on_spf_fail(Action::Reject)
         };
         check(Spf::Other, Dkim2::Other, &actions, "accept", &[]);
+    }
+
+    /// Runs a check with these kinds. The From domain is `news.sender.test`,
+    /// and DNS has no record.
+    fn checked(kinds: &[Kind]) -> CheckResults {
+        let message = "From: alice@News.sender.test\r\n\r\nHi.\r\n";
+        checked::check(checked::options(kinds, 512), message, "")
+    }
+
+    #[test]
+    fn action_004_has_no_outcome_when_the_checks_are_off() {
+        let results = Results::new(&checked(&[Kind::Dkim]), None, UsersMail::No);
+        let actions = Actions {
+            dkim2_fail: Action::Reject,
+            dmarc_reject: Action::Reject,
+            ..on_spf_fail(Action::Reject)
+        };
+        check_all(&results, &actions, "accept", &[]);
+        assert_eq!(results.from_domain, None);
+    }
+
+    #[test]
+    fn action_040_reads_the_from_domain() {
+        let checked = checked(&[Kind::SpfMailFrom, Kind::Dkim, Kind::Dmarc]);
+        let highest = Some(HighestSignature {
+            domain: domain("void.test"),
+            nd: None,
+        });
+        let results = Results::new(&checked, highest.clone(), UsersMail::Yes);
+        assert_eq!(results.from_domain, Some(domain("news.sender.test")));
+        // What the caller found out stays as it is.
+        assert_eq!(results.highest_signature, highest);
+        assert_eq!(results.users_mail, UsersMail::Yes);
     }
 
     #[test]
