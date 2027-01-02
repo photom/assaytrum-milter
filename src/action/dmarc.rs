@@ -137,19 +137,14 @@ pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Ou
 #[cfg(test)]
 mod tests {
     use super::{Dmarc, Policy, PublishedPolicy};
-    use crate::action::tests::{check_all, check_settings, domain, operator};
-    use crate::action::{Dkim2, Outcome, Results, Spf};
+    use crate::action::tests::{NOTHING, check_all, check_settings, domain, operator};
+    use crate::action::{Outcome, Results};
     use crate::settings::{Action, Actions};
 
     /// Checks the decision for a message that only DMARC has an outcome for.
     #[track_caller]
     fn check(dmarc: Dmarc, actions: &Actions, decision: &str, outcomes: &[Outcome]) {
-        let results = Results {
-            spf: Spf::Other,
-            dkim2: Dkim2::Other,
-            dmarc,
-            from_domain: None,
-        };
+        let results = Results { dmarc, ..NOTHING };
         check_all(&results, actions, decision, outcomes);
     }
 
@@ -231,10 +226,9 @@ mod tests {
         settings.signing_domains.insert(domain("bücher.test"));
         for (sender, decision) in senders {
             let results = Results {
-                spf: Spf::Other,
-                dkim2: Dkim2::Other,
                 dmarc,
                 from_domain: Some(domain(sender)),
+                ..NOTHING
             };
             check_settings(&results, &settings, decision, &[outcome]);
         }

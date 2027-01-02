@@ -39,6 +39,18 @@ pub struct Verifier {
     /// The signing domains of others whose null body recipes the operator
     /// trusts (ACT-005).
     pub trusted_signing_domains: Domains,
+    /// The arrangements with cloud ESPs (ACT-011).
+    pub arrangements: Vec<Arrangement>,
+}
+
+/// An arrangement with a cloud ESP, which lets the verifier milter accept a
+/// message whose highest DKIM2 signature has `nd=` (ACT-011).
+#[derive(Debug, Clone)]
+pub struct Arrangement {
+    /// The signing domains that the ESP uses for such a signature.
+    pub signing_domains: Domains,
+    /// The operator's own domain that `nd=` of the signature names.
+    pub nd: Domain,
 }
 
 /// The table `[verifier.actions]` of the configuration file, with a field for
