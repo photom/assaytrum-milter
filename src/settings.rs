@@ -2,9 +2,11 @@
 
 mod domain;
 mod field;
+mod network;
 
 pub use domain::{Domain, Domains, lowercase};
 pub use field::{FieldName, FieldNames, InvalidFieldName};
+pub use network::{InvalidNetwork, Network, Networks};
 
 /// What the operator wants to happen to a message after an outcome (ACT-002).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
