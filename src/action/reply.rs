@@ -3,8 +3,8 @@
 use super::Outcome;
 
 /// The reply to a message that is rejected or deferred. Its text names the
-/// checks behind it, or says why OUT-006 refuses the message. It holds nothing
-/// from the message or from DNS (ACT-017).
+/// checks behind it, or says why ACT-016 or OUT-006 refuses the message. It
+/// holds nothing from the message or from DNS (ACT-017).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     code: u16,
@@ -58,10 +58,14 @@ impl Reply {
 }
 
 /// The enhanced status code of a reply for `outcome`, and the check that the
-/// text names, or the reason for the refusal of OUT-006 (ACT-004, ACT-007,
-/// ACT-014, ACT-017, OUT-003).
+/// text names, or the reason for a refusal without a check (ACT-004, ACT-007,
+/// ACT-014, ACT-016, ACT-017, OUT-003).
 fn code_and_check(outcome: Outcome) -> (&'static str, &'static str) {
     match outcome {
+        Outcome::FirstLineFolded => (
+            "5.6.0",
+            "its first header line, which begins with a space or a tab",
+        ),
         Outcome::EspRefused => (
             "5.7.1",
             "its origin: this server takes only mail of its own users from this service",
@@ -86,7 +90,9 @@ mod tests {
     #[test]
     fn action_110_names_the_checks_and_nothing_else() {
         let origin = "its origin: this server takes only mail of its own users from this service";
-        let rejected: [(&[Outcome], &str); 12] = [
+        let line = "its first header line, which begins with a space or a tab";
+        let rejected: [(&[Outcome], &str); 13] = [
+            (&[Outcome::FirstLineFolded], line),
             (&[Outcome::EspRefused], origin),
             (&[Outcome::SpfFail], "SPF"),
             (&[Outcome::SpfLimit], "SPF"),

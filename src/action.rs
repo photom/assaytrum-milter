@@ -37,17 +37,22 @@ pub struct Results {
     pub users_mail: UsersMail,
     /// The network that the message comes from.
     pub network: Network,
+    /// Whether the first line of the header section begins with a space or a
+    /// tab (ACT-016).
+    pub first_line_folded: bool,
 }
 
 impl Results {
     /// Reads the results of a check. The caller finds out the highest DKIM2
-    /// signature, whether the message is users' mail, and the network that it
-    /// comes from, because they need more than these results.
+    /// signature, whether the message is users' mail, the network that it comes
+    /// from, and how its header section begins, because they need more than
+    /// these results.
     pub fn new(
         checked: &CheckResults,
         highest_signature: Option<HighestSignature>,
         users_mail: UsersMail,
         network: Network,
+        first_line_folded: bool,
     ) -> Results {
         Results {
             spf: checked.into(),
@@ -57,15 +62,19 @@ impl Results {
             from_domain: dmarc::from_domain(checked),
             users_mail,
             network,
+            first_line_folded,
         }
     }
 }
 
 /// Something that an action applies to. Outcomes with the same action are in
-/// the order of the variants: other mail from a cloud ESP, SPF, DKIM2, DMARC,
-/// users' mail (ACT-009).
+/// the order of the variants: the first header line, other mail from a cloud
+/// ESP, SPF, DKIM2, DMARC, users' mail (ACT-009, ACT-016).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
+    /// The first line of the header section begins with a space or a tab
+    /// (ACT-016).
+    FirstLineFolded,
     /// A message from a network of a cloud ESP whose other mail the operator
     /// has refused. It is neither users' mail nor under an arrangement
     /// (OUT-006).
@@ -145,6 +154,9 @@ impl From<Action> for Asked {
 pub fn pick(results: &Results, settings: &Verifier) -> Picked {
     let actions = &settings.actions;
     let mut asked = Vec::new();
+    if results.first_line_folded {
+        asked.push((Asked::Reject, Outcome::FirstLineFolded));
+    }
     asked.extend(esp::asked(results, settings));
     if !exemption::is_exempt(results, settings) {
         asked.extend(spf::asked(results.spf, actions));
@@ -156,9 +168,9 @@ pub fn pick(results: &Results, settings: &Verifier) -> Picked {
     }
     asked.sort();
     let decision = match asked.first() {
-        // ACT-017: this reply stays the same when a check rejects the message
-        // too.
-        Some((Asked::Reject, outcome @ Outcome::EspRefused)) => {
+        // ACT-016, ACT-017: this reply stays the same when a check rejects the
+        // message too.
+        Some((Asked::Reject, outcome @ (Outcome::FirstLineFolded | Outcome::EspRefused))) => {
             Decision::Reject(Reply::rejected(*outcome))
         }
         Some((Asked::Reject, outcome)) => {
@@ -211,6 +223,7 @@ mod tests {
         from_domain: None,
         users_mail: UsersMail::No,
         network: Network::Other,
+        first_line_folded: false,
     };
 
     /// Checks the decision for a message without an outcome of DMARC.
@@ -322,7 +335,7 @@ mod tests {
     #[test]
     fn action_004_has_no_outcome_when_the_checks_are_off() {
         let checked = checked(&[Kind::Dkim]);
-        let results = Results::new(&checked, None, UsersMail::No, Network::Other);
+        let results = Results::new(&checked, None, UsersMail::No, Network::Other, false);
         let actions = Actions {
             dkim2_fail: Action::Reject,
             dmarc_reject: Action::Reject,
@@ -340,12 +353,13 @@ mod tests {
             nd: None,
         });
         let (users_mail, network) = (UsersMail::Yes, Network::OtherMailRefused);
-        let results = Results::new(&checked, highest.clone(), users_mail, network);
+        let results = Results::new(&checked, highest.clone(), users_mail, network, true);
         assert_eq!(results.from_domain, Some(domain("news.sender.test")));
         // What the caller found out stays as it is.
         assert_eq!(results.highest_signature, highest);
         assert_eq!(results.users_mail, users_mail);
         assert_eq!(results.network, network);
+        assert!(results.first_line_folded);
     }
 
     #[test]
@@ -463,6 +477,7 @@ mod tests {
         from_domain: None,
         users_mail: UsersMail::No,
         network: Network::Other,
+        first_line_folded: false,
     };
 
     #[test]
@@ -525,5 +540,26 @@ mod tests {
             Outcome::DmarcTemperror,
         ];
         check_all(&results, &actions, "451 4.7.24", &outcomes);
+    }
+
+    #[test]
+    fn action_106_refuses_a_folded_first_line() {
+        let mut results = Results {
+            first_line_folded: true,
+            ..NOTHING
+        };
+        let alone = [Outcome::FirstLineFolded];
+        check_all(&results, &Actions::default(), "550 5.6.0", &alone);
+        results.network = Network::OtherMailRefused;
+        results.spf = Spf::Fail;
+        results.dkim2 = Dkim2::Temperror;
+        let actions = on_spf_fail(Action::Reject);
+        let outcomes = [
+            Outcome::FirstLineFolded,
+            Outcome::EspRefused,
+            Outcome::SpfFail,
+            Outcome::Dkim2Temperror,
+        ];
+        check_all(&results, &actions, "550 5.6.0", &outcomes);
     }
 }
