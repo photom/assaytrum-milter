@@ -1,0 +1,32 @@
+# The fuzz targets of assaytrum-milter (QLT-005), laid out as cargo-fuzz
+# expects. This package is no part of the program, and it is never published.
+[package]
+name = "assaytrum-milter-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+assaytrum-milter = { path = ".." }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "assaytrum_id"
+path = "fuzz_targets/assaytrum_id.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "store_entry_block"
+path = "fuzz_targets/store_entry_block.rs"
+test = false
+doc = false
+bench = false
