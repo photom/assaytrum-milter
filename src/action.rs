@@ -16,7 +16,7 @@ pub use exemption::{HighestSignature, UsersMail};
 pub use reply::Reply;
 pub use spf::Spf;
 
-use crate::settings::{Action, Domain, Verifier};
+use crate::settings::{Action, ActionSettings, Domain};
 use assaytrum::CheckResults;
 
 /// What the checks of a message say, as far as an action depends on it.
@@ -151,7 +151,7 @@ impl From<Action> for Asked {
 }
 
 /// Picks the action for a message.
-pub fn pick(results: &Results, settings: &Verifier) -> Picked {
+pub fn pick(results: &Results, settings: &ActionSettings) -> Picked {
     let actions = &settings.actions;
     let mut asked = Vec::new();
     if results.first_line_folded {
@@ -210,7 +210,7 @@ mod tests {
     };
     use crate::checked;
     use crate::settings::{
-        Action, Actions, Arrangement, Domain, Domains, TemperrorAction, Verifier,
+        Action, ActionSettings, Actions, Arrangement, Domain, Domains, TemperrorAction,
     };
     use assaytrum::{CheckResults, Kind};
 
@@ -249,8 +249,8 @@ mod tests {
     }
 
     /// The settings of the operator of the scenarios with these actions.
-    pub(super) fn operator(actions: &Actions) -> Verifier {
-        let mut settings = Verifier {
+    pub(super) fn operator(actions: &Actions) -> ActionSettings {
+        let mut settings = ActionSettings {
             actions: actions.clone(),
             signing_domains: Domains::default(),
             trusted_signing_domains: Domains::default(),
@@ -281,7 +281,7 @@ mod tests {
     #[track_caller]
     pub(super) fn check_settings(
         results: &Results,
-        settings: &Verifier,
+        settings: &ActionSettings,
         decision: &str,
         outcomes: &[Outcome],
     ) {

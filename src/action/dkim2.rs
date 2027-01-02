@@ -2,7 +2,7 @@
 //! ACT-004, ACT-005, ACT-011).
 
 use super::{Asked, Outcome, Results, exemption};
-use crate::settings::{Domain, TemperrorAction, Verifier};
+use crate::settings::{ActionSettings, Domain, TemperrorAction};
 use assaytrum::{CheckResults, Dkim2Reason, Dkim2State};
 
 /// The result of DKIM2.
@@ -50,7 +50,7 @@ impl From<&CheckResults> for Dkim2 {
 }
 
 /// What the result of DKIM2 asks for.
-pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Outcome)> {
+pub(super) fn asked(results: &Results, settings: &ActionSettings) -> Option<(Asked, Outcome)> {
     let actions = &settings.actions;
     let fail = Some((actions.dkim2_fail.into(), Outcome::Dkim2Fail));
     match &results.dkim2 {
@@ -77,7 +77,7 @@ pub(super) fn asked(results: &Results, settings: &Verifier) -> Option<(Asked, Ou
 
 /// Whether each null body recipe comes from a signing domain that the operator
 /// trusts. Its own signing domains always count as trusted (ACT-005).
-pub(super) fn all_trusted(recipes: &[Option<Domain>], settings: &Verifier) -> bool {
+pub(super) fn all_trusted(recipes: &[Option<Domain>], settings: &ActionSettings) -> bool {
     for recipe in recipes {
         let Some(domain) = recipe else {
             return false;

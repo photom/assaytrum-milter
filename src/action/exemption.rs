@@ -2,7 +2,7 @@
 //! ACT-012, ACT-018, OUT-005), and those that OUT-006 doesn't refuse.
 
 use super::{Dkim2, Results, dkim2::all_trusted};
-use crate::settings::{Domain, TemperrorAction, Verifier};
+use crate::settings::{ActionSettings, Domain, TemperrorAction};
 
 /// The DKIM2 signature with the highest `i=`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub enum UsersMail {
 
 /// Whether the actions for SPF and DMARC don't apply to the message. While a
 /// temporary error hides this, they are left out too (ACT-018).
-pub(super) fn is_exempt(results: &Results, settings: &Verifier) -> bool {
+pub(super) fn is_exempt(results: &Results, settings: &ActionSettings) -> bool {
     let proven = match &results.dkim2 {
         Dkim2::Pass => is_own(results, settings),
         Dkim2::Localpass(recipes) => is_own(results, settings) && all_trusted(recipes, settings),
@@ -42,7 +42,7 @@ pub(super) fn is_exempt(results: &Results, settings: &Verifier) -> bool {
 /// Whether the message is mail that OUT-006 doesn't refuse: users' mail, or a
 /// message under an arrangement. A temporary error that leaves out the actions
 /// for SPF and DMARC leaves out the refusal too (ACT-018).
-pub(super) fn is_expected(results: &Results, settings: &Verifier) -> bool {
+pub(super) fn is_expected(results: &Results, settings: &ActionSettings) -> bool {
     if results.users_mail != UsersMail::No {
         return true;
     }
@@ -58,7 +58,7 @@ pub(super) fn is_expected(results: &Results, settings: &Verifier) -> bool {
 
 /// Whether the highest signature is from a signing domain of the operator
 /// (ACT-012).
-fn is_own(results: &Results, settings: &Verifier) -> bool {
+fn is_own(results: &Results, settings: &ActionSettings) -> bool {
     match &results.highest_signature {
         Some(highest) => settings.signing_domains.contains(&highest.domain),
         None => false,
@@ -67,7 +67,7 @@ fn is_own(results: &Results, settings: &Verifier) -> bool {
 
 /// Whether the highest signature has the two domains of one arrangement
 /// (ACT-011).
-pub(super) fn is_arranged(results: &Results, settings: &Verifier) -> bool {
+pub(super) fn is_arranged(results: &Results, settings: &ActionSettings) -> bool {
     let Some(highest) = &results.highest_signature else {
         return false;
     };
