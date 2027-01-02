@@ -1,8 +1,9 @@
 //! The header fields that the verifier milter deletes from a message.
 
+use super::FIELD_FORM;
 use crate::action::UsersMail;
 use crate::settings::{FieldNames, lowercase};
-use assaytrum::{AuthenticationResults, AuthservId, FieldForm, LeadingSpace, Limits, LineBreak};
+use assaytrum::{AuthenticationResults, AuthservId, Limits};
 
 const AUTHENTICATION_RESULTS: &str = "Authentication-Results";
 
@@ -100,12 +101,8 @@ impl Fields {
 /// Whether an Authentication-Results field from outside has to go: it has the
 /// operator's authserv-id or an unknown version, or nobody can tell (VFY-009).
 fn is_untrusted(value: &[u8], authserv_id: &AuthservId) -> bool {
-    let form = FieldForm {
-        folds: LineBreak::Lf,
-        leading_space: LeadingSpace::Kept,
-    };
     let limits = highest_limits();
-    match AuthenticationResults::parse_version(value, form, &limits) {
+    match AuthenticationResults::parse_version(value, FIELD_FORM, &limits) {
         // Without a version, it is version 1 (RFC 8601 §2.2).
         Ok(None) => {}
         Ok(Some(version)) if version == "1" => {}
@@ -113,8 +110,9 @@ fn is_untrusted(value: &[u8], authserv_id: &AuthservId) -> bool {
     }
     // assaytrum takes only the ASCII letters without regard to case.
     let value = lowercase(&String::from_utf8_lossy(value));
+    let value = value.as_bytes();
     let is_own =
-        AuthenticationResults::carries_authserv_id(value.as_bytes(), form, authserv_id, &limits);
+        AuthenticationResults::carries_authserv_id(value, FIELD_FORM, authserv_id, &limits);
     !matches!(is_own, Ok(false))
 }
 

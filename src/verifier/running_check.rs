@@ -1,6 +1,7 @@
 //! A check whose DNS questions go out while the message still arrives
 //! (VFY-005).
 
+use super::FIELD_FORM;
 use assaytrum::{
     Answer, Check, CheckError, CheckOptions, CheckOptionsError, CheckResults, Envelope, Question,
     QuestionId, Request, Resolver,
@@ -71,12 +72,14 @@ pub struct RunningCheck<R> {
 }
 
 impl<R: Resolver + 'static> RunningCheck<R> {
-    /// Begins a check with the envelope of the message.
+    /// Begins a check with the envelope of the message. The header fields come
+    /// in the form of an MTA, whatever `options` says.
     pub fn new(
-        options: CheckOptions,
+        mut options: CheckOptions,
         envelope: Envelope,
         resolver: Arc<R>,
     ) -> Result<RunningCheck<R>, CheckStopped> {
+        options.field_form = FIELD_FORM;
         let mut check = Check::new(options)?;
         check.envelope(envelope)?;
         let takes_message = check.waiting().input.is_some();
@@ -167,8 +170,8 @@ mod tests {
     use crate::checked::{self, KEY, TIME, envelope, key_record, sign, split};
     use assaytrum::{
         Answer, CanonAlgorithm, Dkim2Signer, Dkim2Signing, DkimSigning, DmarcOutcome,
-        DocumentLimits, FieldForm, Kind, LeadingSpace, LineBreak, MemorySigner, PastedRecords,
-        Question, Resolver, SigningOptions, SnapshotResolver, VerificationTime,
+        DocumentLimits, Kind, MemorySigner, PastedRecords, Question, Resolver, SigningOptions,
+        SnapshotResolver, VerificationTime,
     };
     use std::sync::{Arc, Mutex};
     use tokio::sync::Semaphore;
@@ -259,11 +262,7 @@ mod tests {
 
     /// Begins a check with these kinds.
     fn begin(kinds: &[Kind], resolver: &Arc<Held>) -> RunningCheck<Held> {
-        let mut options = checked::options(kinds, 512);
-        options.field_form = FieldForm {
-            folds: LineBreak::Lf,
-            leading_space: LeadingSpace::Kept,
-        };
+        let options = checked::options(kinds, 512);
         RunningCheck::new(options, envelope(), Arc::clone(resolver)).unwrap()
     }
 
