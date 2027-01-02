@@ -4,3 +4,5 @@
 // No module can allow or expect a lint that the crate forbids, so the
 // disallowed methods of clippy.toml have no exceptions (QLT-006).
 #![forbid(clippy::disallowed_methods)]
+
+pub mod entry;
