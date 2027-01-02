@@ -1,6 +1,7 @@
 //! A message on its way through the verifier milter.
 
-use super::{CheckStopped, RunningCheck};
+use super::from_fields::FromFields;
+use super::{CheckStopped, RunningCheck, users_mail};
 use crate::action::{self, Network, Picked, Results, UsersMail};
 use crate::settings::Verifier;
 use assaytrum::{CheckOptions, CheckResults, Envelope, Level, Resolver, VerificationTime};
@@ -12,6 +13,8 @@ use std::sync::Arc;
 pub struct Message<R> {
     settings: Arc<Verifier>,
     check: RunningCheck<R>,
+    network: Network,
+    from_fields: FromFields,
     /// Whether the first line of the header section begins with a space or a
     /// tab. `None` before the first header field.
     first_line_folded: Option<bool>,
@@ -41,10 +44,19 @@ impl<R: Resolver + 'static> Message<R> {
         {
             return Ok(None);
         }
+        let network = match envelope.client_ip {
+            Some(address) if settings.refused_networks.contain(address) => {
+                Network::OtherMailRefused
+            }
+            Some(_) | None => Network::Other,
+        };
         let check = RunningCheck::new(options(&settings, time), envelope, resolver)?;
+        let from_fields = FromFields::new(&settings.limits);
         Ok(Some(Message {
             settings,
             check,
+            network,
+            from_fields,
             first_line_folded: None,
         }))
     }
@@ -56,6 +68,7 @@ impl<R: Resolver + 'static> Message<R> {
             let folded = matches!(name.first(), Some(b' ' | b'\t'));
             self.first_line_folded = Some(folded);
         }
+        self.from_fields.add(name, value);
         self.check.header_field(name, value)
     }
 
@@ -77,8 +90,14 @@ impl<R: Resolver + 'static> Message<R> {
             (Some(folded), _) | (None, Some(folded)) => folded,
             (None, None) => false,
         };
-        let (users_mail, network) = (UsersMail::No, Network::Other);
-        let facts = Results::new(&results, users_mail, network, first_line_folded);
+        let users_mail = match &results.dkim {
+            Some(dkim) => {
+                let from_domain = self.from_fields.domain()?;
+                users_mail(dkim, from_domain.as_ref(), &self.settings.users_mail)
+            }
+            None => UsersMail::No,
+        };
+        let facts = Results::new(&results, users_mail, self.network, first_line_folded);
         let picked = action::pick(&facts, &self.settings.action);
         Ok(CheckedMessage { picked, results })
     }
@@ -92,6 +111,10 @@ fn options(settings: &Verifier, time: VerificationTime) -> CheckOptions {
     if let Some(mode) = settings.checks.dmarc() {
         options.dmarc_mode = mode;
     }
+    for arrangement in &settings.action.arrangements {
+        let name = arrangement.nd.as_str().to_owned();
+        options.dkim2_next_domains.push(name);
+    }
     options
 }
 
@@ -99,20 +122,22 @@ fn options(settings: &Verifier, time: VerificationTime) -> CheckOptions {
 mod tests {
     use super::{CheckedMessage, Message, options};
     use crate::action::Outcome;
-    use crate::checked::{TIME, dns_answer, envelope, key_record, short, sign_dkim2, split};
+    use crate::checked::{
+        TIME, dns_answer, envelope, key_record, short, sign_dkim, sign_dkim2, split,
+    };
     use crate::settings::{
         Action, ActionSettings, Actions, Arrangement, Checks, Domain, Domains, Network, Networks,
-        Verifier,
+        UsersMailDomains, Verifier,
     };
     use assaytrum::{
-        Answer, DmarcMode, DocumentLimits, Envelope, Limits, PastedRecords, Question, Resolver,
-        SnapshotResolver, VerificationTime,
+        Answer, DmarcMode, DocumentLimits, EarlierBody, Envelope, FieldForm, Limits, PastedRecords,
+        Question, Resolver, Revision, SnapshotResolver, VerificationTime,
     };
     use std::sync::{Arc, Mutex};
 
     /// The DNS of the tests, apart from the keys.
-    const ZONE: &str = "sender.test. TXT \"v=spf1 ip4:192.0.2.1 -all\"\n\
-        mail.sender.test. TXT \"v=spf1 ip4:192.0.2.1 -all\"\n\
+    const ZONE: &str = "sender.test. TXT \"v=spf1 ip4:192.0.2.1 ip4:198.51.100.1 -all\"\n\
+        mail.sender.test. TXT \"v=spf1 ip4:192.0.2.1 ip4:198.51.100.1 -all\"\n\
         other.test. TXT \"v=spf1 -all\"\n\
         esp.test. TXT \"v=spf1 -all\"\n\
         void.test. TXT \"v=spf1 -all\"\n\
@@ -147,6 +172,11 @@ mod tests {
             checks: Checks::new(true, true, true, Some(DmarcMode::Rfc9989)).unwrap(),
             limits: Limits::default(),
             internal_networks: Networks::default(),
+            refused_networks: Networks::default(),
+            users_mail: vec![UsersMailDomains {
+                dkim_domains: only("void.esp.test"),
+                from_domains: only("void.test"),
+            }],
             action: ActionSettings {
                 actions,
                 signing_domains: only("void.test"),
@@ -177,8 +207,18 @@ mod tests {
         envelope: Envelope,
         message: &str,
     ) -> (Option<CheckedMessage>, Vec<String>) {
-        let mut zone = ZONE.to_owned();
-        for domain in ["sender", "other", "esp", "void"] {
+        receive_with("", settings, envelope, message).await
+    }
+
+    /// The same, with more DNS records.
+    async fn receive_with(
+        records: &str,
+        settings: Verifier,
+        envelope: Envelope,
+        message: &str,
+    ) -> (Option<CheckedMessage>, Vec<String>) {
+        let mut zone = format!("{ZONE}{records}");
+        for domain in ["sender", "other", "esp", "void", "void.esp"] {
             zone += &key_record(&format!("sel._domainkey.{domain}.test"));
         }
         let records = PastedRecords::parse(&zone, &DocumentLimits::default()).unwrap();
@@ -333,5 +373,182 @@ mod tests {
         let picked = checked.unwrap().picked;
         assert_eq!(short(&picked.decision), "550 5.7.23");
         assert_eq!(picked.outcomes, [Outcome::SpfFail]);
+    }
+
+    /// Two messages with two signatures: `void.test` signs the first one, and
+    /// then `other.test`, which changes its Subject field. The second one has
+    /// them the other way round, without a change. DNS has the key of the
+    /// signature below at the selector `below`.
+    fn signed_twice(below: &str) -> [String; 2] {
+        let message = MESSAGE.replace("sender", "void");
+        let first = sign_dkim2(&message, "void.test", "list@other.test", None);
+        let first = first.replace("sel:", below);
+        let edited = first.replace("Subject: Hi", "Subject: [list] Hi");
+        let form = FieldForm::default();
+        let (original, lines) = (first.as_bytes(), EarlierBody::Lines);
+        let revision = Revision::between(original, edited.as_bytes(), lines, form).unwrap();
+        let changed = sign_dkim2(&edited, "other.test", "bob@void.test", Some(revision));
+        let message = MESSAGE.replace("sender", "other");
+        let first = sign_dkim2(&message, "other.test", "list@void.test", None);
+        let first = first.replace("sel:", below);
+        [
+            changed,
+            sign_dkim2(&first, "void.test", "bob@void.test", None),
+        ]
+    }
+
+    #[tokio::test]
+    async fn verifier_050_and_051_look_at_the_highest_signature() {
+        let [changed, forwarded] = signed_twice("sel:");
+        let outcomes = [Outcome::SpfFail];
+        let from = "alice@other.test";
+        check(rejecting(), from, &changed, "550 5.7.23", &outcomes).await;
+        check(rejecting(), "alice@void.test", &forwarded, "accept", &[]).await;
+    }
+
+    #[tokio::test]
+    async fn verifier_052_defers_only_what_can_still_pass() {
+        let [changed, forwarded] = signed_twice("timeout:");
+        let outcomes = [Outcome::SpfFail, Outcome::Dkim2Temperror];
+        let from = "alice@other.test";
+        check(rejecting(), from, &changed, "550 5.7.23", &outcomes).await;
+        let outcomes = [Outcome::Dkim2Temperror];
+        let from = "alice@void.test";
+        check(rejecting(), from, &forwarded, "451 4.7.5", &outcomes).await;
+    }
+
+    /// A message that the ESP forwards under the arrangement.
+    fn arranged() -> String {
+        let first = sign_dkim2(MESSAGE, "sender.test", "alice@esp.test", None);
+        sign_dkim2(&first, "esp.test", "void.test", None)
+    }
+
+    #[tokio::test]
+    async fn verifier_053_accepts_a_message_under_the_arrangement() {
+        let arranged = arranged();
+        check(rejecting(), "alice@esp.test", &arranged, "accept", &[]).await;
+        // Signing refuses a signature that `nd=` doesn't name.
+        let other = arranged.replace("nd=void.test", "nd=other.test");
+        let above = sign_dkim2(&other, "other.test", "bob@void.test", None);
+        let above = above.replace("nd=other.test", "nd=void.test");
+        let outcomes = [Outcome::SpfFail, Outcome::Dkim2Fail, Outcome::DmarcFail];
+        let from = "alice@other.test";
+        check(rejecting(), from, &above, "550 5.7.26", &outcomes).await;
+    }
+
+    /// A message from this address with a DKIM signature of `void.esp.test`. DNS
+    /// has the key at the selector `sel`.
+    fn from_user(from: &str, selector: &str) -> String {
+        let message = MESSAGE.replace("alice@sender.test", from);
+        sign_dkim(&message, "void.esp.test", selector)
+    }
+
+    /// Checks a message that fails SPF. When it isn't users' mail, it also fails
+    /// DMARC under `p=reject`, if its From domain is `void.test`.
+    async fn check_user(settings: Verifier, message: &str, decision: &str, outcomes: &[Outcome]) {
+        let key = key_record("testing._domainkey.void.esp.test");
+        let mut records = key.replace("; p=", "; t=y; p=");
+        records += "_dmarc.void.test. TXT \"v=DMARC1; p=reject\"\n";
+        let mut envelope = envelope();
+        envelope.mail_from = Some(b"<alice@other.test>".to_vec());
+        let (checked, _) = receive_with(&records, settings, envelope, message).await;
+        let picked = checked.unwrap().picked;
+        assert_eq!(short(&picked.decision), decision, "{message}");
+        assert_eq!(picked.outcomes, outcomes, "{message}");
+    }
+
+    #[tokio::test]
+    async fn verifier_060_and_061_apply_no_action_to_users_mail() {
+        for from in ["alice@void.test", "alice@news.void.test"] {
+            let message = from_user(from, "sel");
+            check_user(operator(rejecting()), &message, "accept", &[]).await;
+        }
+        let outcomes = [Outcome::SpfFail, Outcome::DmarcFail];
+        let message = from_user("bob@sender.test", "sel");
+        check_user(operator(rejecting()), &message, "550 5.7.26", &outcomes).await;
+    }
+
+    #[tokio::test]
+    async fn verifier_069_reads_the_from_field_with_the_limits_of_the_operator() {
+        let from = format!("{}{} alice@void.test", "(".repeat(20), ")".repeat(20));
+        let message = from_user(&from, "sel");
+        let mut settings = operator(rejecting());
+        settings.limits.comment_depth = 20;
+        check_user(settings, &message, "accept", &[]).await;
+    }
+
+    #[tokio::test]
+    async fn verifier_064_defers_what_may_be_users_mail() {
+        let message = from_user("alice@void.test", "timeout");
+        let outcomes = [Outcome::UsersMailUnknown];
+        check_user(operator(rejecting()), &message, "451 4.7.5", &outcomes).await;
+    }
+
+    #[tokio::test]
+    async fn verifier_065_and_068_need_a_single_from_domain() {
+        let (alice, bob) = ("alice@void.test", "bob@sender.test");
+        for message in [
+            format!("FROM: {bob}\r\n{}", from_user(alice, "sel")),
+            format!("From: {alice}\r\n{}", from_user(bob, "sel")),
+            from_user("alice@void.test\nX-Other: a", "sel"),
+        ] {
+            let outcomes = [Outcome::SpfFail, Outcome::DmarcThreat];
+            check_user(operator(rejecting()), &message, "550 5.7.26", &outcomes).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn verifier_066_recognizes_users_mail_without_dmarc() {
+        let mut settings = operator(rejecting());
+        settings.checks = Checks::new(true, true, true, None).unwrap();
+        for from in ["alice@void.test", "Alice\r\n <alice@void.test>"] {
+            let message = from_user(from, "sel");
+            check_user(settings.clone(), &message, "accept", &[]).await;
+        }
+    }
+
+    /// An operator that refuses other mail of the ESP from this network.
+    fn refusing(network: &str) -> Verifier {
+        let mut settings = operator(rejecting());
+        let network = Network::new(network).unwrap();
+        settings.refused_networks.insert(network);
+        settings
+    }
+
+    #[tokio::test]
+    async fn verifier_070_refuses_other_mail_of_the_esp() {
+        for (address, decision, outcomes) in [
+            ("192.0.2.1", "550 5.7.1", &[Outcome::EspRefused][..]),
+            ("198.51.100.1", "accept", &[]),
+        ] {
+            let mut envelope = envelope();
+            envelope.client_ip = Some(address.parse().unwrap());
+            let settings = refusing("192.0.2.0/24");
+            let (checked, _) = receive(settings, envelope, &signed()).await;
+            let picked = checked.unwrap().picked;
+            assert_eq!(short(&picked.decision), decision);
+            assert_eq!(picked.outcomes, outcomes);
+        }
+    }
+
+    #[tokio::test]
+    async fn verifier_031_and_071_accept_expected_mail_of_the_esp() {
+        for message in [
+            from_user("alice@void.test", "testing"),
+            from_user("alice@void.test", "sel"),
+            arranged(),
+        ] {
+            check_user(refusing("192.0.2.0/24"), &message, "accept", &[]).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn verifier_072_checks_no_mail_from_an_internal_network() {
+        let mut settings = refusing("192.0.2.0/24");
+        settings
+            .internal_networks
+            .insert(Network::new("192.0.2.1").unwrap());
+        let (checked, _) = receive(settings, envelope(), &signed()).await;
+        assert!(checked.is_none());
     }
 }

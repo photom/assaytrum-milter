@@ -15,6 +15,11 @@ impl Domain {
         Ok(Domain(lookup_form(&lowercase(name))?))
     }
 
+    /// The name, in the form in which it is compared.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
     /// Takes a name from a result of assaytrum, or gives `None` when the name
     /// has no lookup form.
     pub fn from_result(domain: &assaytrum::Domain) -> Option<Domain> {

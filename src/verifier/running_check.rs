@@ -3,8 +3,8 @@
 
 use super::FIELD_FORM;
 use assaytrum::{
-    Answer, Check, CheckError, CheckOptions, CheckOptionsError, CheckResults, Envelope, Question,
-    QuestionId, Request, Resolver,
+    Answer, Check, CheckError, CheckOptions, CheckOptionsError, CheckResults, Envelope,
+    HeaderReadError, Question, QuestionId, Request, Resolver,
 };
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -19,6 +19,8 @@ pub enum CheckStopped {
     Options(CheckOptionsError),
     /// assaytrum refuses the envelope, a part of the message or an answer.
     Input(CheckError),
+    /// assaytrum refuses to read the header section.
+    Header(HeaderReadError),
     /// The task of a lookup ended without an answer.
     Lookup(JoinError),
     /// The check has a request that isn't a DNS question, such as the public
@@ -31,6 +33,7 @@ impl Display for CheckStopped {
         match self {
             CheckStopped::Options(error) => write!(formatter, "the check can't begin: {error}"),
             CheckStopped::Input(error) => write!(formatter, "the check can't go on: {error}"),
+            CheckStopped::Header(error) => write!(formatter, "the header can't be read: {error}"),
             CheckStopped::Lookup(error) => write!(formatter, "a lookup has no answer: {error}"),
             CheckStopped::UnknownRequest => formatter.write_str("the check has an unknown request"),
         }
@@ -48,6 +51,12 @@ impl From<CheckOptionsError> for CheckStopped {
 impl From<CheckError> for CheckStopped {
     fn from(error: CheckError) -> CheckStopped {
         CheckStopped::Input(error)
+    }
+}
+
+impl From<HeaderReadError> for CheckStopped {
+    fn from(error: HeaderReadError) -> CheckStopped {
+        CheckStopped::Header(error)
     }
 }
 
