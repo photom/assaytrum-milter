@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2027-01-02
-- Affects: ACT-018, OUT-003, OUT-006
+- Affects: ACT-018, OUT-006
 
 ## Context
 
@@ -22,7 +22,7 @@ An example: the operator rejects on SPF `fail`, and its SPF record doesn't name 
 
 - (a) Reject the message, as ACT-009 says.
 - (b) Defer each message for which a key couldn't be looked up, whatever SPF and DMARC say.
-- (c) Defer the message when it would be one of the three kinds if the signature passed. Otherwise, follow ACT-009.
+- (c) Defer the message when the domains of the signature say that it may be one of the three kinds. Otherwise, follow ACT-009.
 
 ## Decision
 
@@ -30,7 +30,7 @@ Option (c).
 
 Option (a) loses good mail whenever the DNS has a short failure. With option (b), a forged message comes back several times, although no retry can change its result.
 
-For option (c), the verifier milter reads the domains of a signature that it couldn't check: the signing domain and the From domain for users' mail, and the signing domain and `nd=` of the highest DKIM2 signature for the other two kinds. These values aren't proven. They only decide whether the message is deferred, and never that it is accepted.
+For option (c), the verifier milter reads the domains of a signature that it couldn't check. For users' mail, this is the signing domain of a DKIM signature (OUT-003). For the other two kinds, it is the signing domain and the `nd=` of the highest DKIM2 signature. These values aren't proven. They only decide whether the message is deferred, and never that it is accepted.
 
 An operator can choose to accept messages with DKIM2 TEMPERROR (ACT-004). The actions for SPF and DMARC then apply to them. Without them, a sender could write the operator's signing domain into the highest signature and a domain with broken DNS into another one, and the milter would accept the message.
 
