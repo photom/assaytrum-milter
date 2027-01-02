@@ -43,13 +43,11 @@ pub struct Results {
 }
 
 impl Results {
-    /// Reads the results of a check. The caller finds out the highest DKIM2
-    /// signature, whether the message is users' mail, the network that it comes
-    /// from, and how its header section begins, because they need more than
-    /// these results.
+    /// Reads the results of a check. The caller finds out whether the message
+    /// is users' mail, the network that it comes from, and how its header
+    /// section begins, because they need more than these results.
     pub fn new(
         checked: &CheckResults,
-        highest_signature: Option<HighestSignature>,
         users_mail: UsersMail,
         network: Network,
         first_line_folded: bool,
@@ -57,7 +55,7 @@ impl Results {
         Results {
             spf: checked.into(),
             dkim2: checked.into(),
-            highest_signature,
+            highest_signature: dkim2::highest_signature(checked),
             dmarc: checked.into(),
             from_domain: dmarc::from_domain(checked),
             users_mail,
@@ -205,8 +203,8 @@ fn on_temperror(action: Action) -> Asked {
 #[cfg(test)]
 mod tests {
     use super::{
-        Decision, Dkim2, Dmarc, HighestSignature, Network, Outcome, Policy, PublishedPolicy,
-        Results, Spf, UsersMail, pick,
+        Decision, Dkim2, Dmarc, Network, Outcome, Policy, PublishedPolicy, Results, Spf, UsersMail,
+        pick,
     };
     use crate::checked;
     use crate::settings::{
@@ -335,7 +333,7 @@ mod tests {
     #[test]
     fn action_004_has_no_outcome_when_the_checks_are_off() {
         let checked = checked(&[Kind::Dkim]);
-        let results = Results::new(&checked, None, UsersMail::No, Network::Other, false);
+        let results = Results::new(&checked, UsersMail::No, Network::Other, false);
         let actions = Actions {
             dkim2_fail: Action::Reject,
             dmarc_reject: Action::Reject,
@@ -348,15 +346,10 @@ mod tests {
     #[test]
     fn action_040_reads_the_from_domain() {
         let checked = checked(&[Kind::SpfMailFrom, Kind::Dkim, Kind::Dmarc]);
-        let highest = Some(HighestSignature {
-            domain: domain("void.test"),
-            nd: None,
-        });
         let (users_mail, network) = (UsersMail::Yes, Network::OtherMailRefused);
-        let results = Results::new(&checked, highest.clone(), users_mail, network, true);
+        let results = Results::new(&checked, users_mail, network, true);
         assert_eq!(results.from_domain, Some(domain("news.sender.test")));
         // What the caller found out stays as it is.
-        assert_eq!(results.highest_signature, highest);
         assert_eq!(results.users_mail, users_mail);
         assert_eq!(results.network, network);
         assert!(results.first_line_folded);

@@ -1,9 +1,9 @@
 //! Checks and signatures of assaytrum for the tests, with prepared DNS records.
 
 use assaytrum::{
-    Answer, Check, CheckOptions, CheckResults, DocumentLimits, Envelope, Kind, MemorySigner,
-    PastedRecords, Question, Request, Signing, SigningOptions, SigningOutcome, SnapshotResolver,
-    SuffixAnswer, VerificationTime,
+    Answer, Check, CheckOptions, CheckResults, Dkim2Signer, Dkim2Signing, DocumentLimits, Envelope,
+    Kind, MemorySigner, PastedRecords, Question, Request, Revision, Signing, SigningOptions,
+    SigningOutcome, SnapshotResolver, SuffixAnswer, VerificationTime,
 };
 
 /// The time of each signature and each check, in Unix seconds.
@@ -40,6 +40,31 @@ pub(crate) fn sign(keys: &MemorySigner, options: SigningOptions, message: &str) 
         }
     }
     signed + message
+}
+
+/// The message with one more DKIM2 signature, which is from `alice` at `domain`.
+/// It goes to the address `next`, or has `nd=` when `next` is a domain.
+pub(crate) fn sign_dkim2(
+    message: &str,
+    domain: &str,
+    next: &str,
+    revision: Option<Revision>,
+) -> String {
+    let mut keys = MemorySigner::new();
+    let statement = keys.add_ed25519_key(&KEY).unwrap();
+    let signer = Dkim2Signer::new(b"sel".to_vec(), statement);
+    let mut dkim2 = Dkim2Signing::new(domain.to_owned(), vec![vec![signer]]);
+    if next.contains('@') {
+        dkim2.mail_from = Some(format!("<alice@{domain}>").into_bytes());
+        dkim2.rcpt_to = vec![format!("<{next}>").into_bytes()];
+    } else {
+        dkim2.next_domain = Some(next.to_owned());
+    }
+    dkim2.revision = revision;
+    let time = VerificationTime::from_unix_seconds(TIME).unwrap();
+    let mut options = SigningOptions::new(time);
+    options.dkim2 = Some(dkim2);
+    sign(&keys, options, message)
 }
 
 /// The options of a check with these kinds, and with a limit for its DNS

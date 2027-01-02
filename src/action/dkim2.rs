@@ -1,9 +1,9 @@
 //! What DKIM2 says, and what the operator wants to happen then (ACT-001,
 //! ACT-004, ACT-005, ACT-011).
 
-use super::{Asked, Outcome, Results, exemption};
+use super::{Asked, HighestSignature, Outcome, Results, exemption};
 use crate::settings::{ActionSettings, Domain, TemperrorAction};
-use assaytrum::{CheckResults, Dkim2Reason, Dkim2State};
+use assaytrum::{CheckResults, Dkim2Next, Dkim2Reason, Dkim2State};
 
 /// The result of DKIM2.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +47,20 @@ impl From<&CheckResults> for Dkim2 {
             (Dkim2State::None, _) => Dkim2::Other,
         }
     }
+}
+
+/// The DKIM2 signature with the highest `i=`. A domain that can't be compared
+/// counts as missing, because the operator can't have set it.
+pub(super) fn highest_signature(checked: &CheckResults) -> Option<HighestSignature> {
+    let highest = checked.dkim2.as_ref()?.highest_signature.as_ref()?;
+    let nd = match &highest.next {
+        Dkim2Next::Domain(domain) => Domain::from_result(domain),
+        Dkim2Next::Recipients(_) => None,
+    };
+    Some(HighestSignature {
+        domain: Domain::from_result(&highest.domain)?,
+        nd,
+    })
 }
 
 /// What the result of DKIM2 asks for.
@@ -94,12 +108,10 @@ pub(super) fn all_trusted(recipes: &[Option<Domain>], settings: &ActionSettings)
 mod tests {
     use super::Dkim2;
     use crate::action::tests::domain;
-    use crate::checked::{self, KEY, TIME, key_record, sign};
+    use crate::action::{HighestSignature, Network, Results, UsersMail};
+    use crate::checked::{self, key_record, sign_dkim2};
     use crate::settings::Domain;
-    use assaytrum::{
-        BodyRevision, Dkim2Signer, Dkim2Signing, Kind, MemorySigner, Revision, SigningOptions,
-        VerificationTime,
-    };
+    use assaytrum::{BodyRevision, CheckResults, Dkim2Next, Kind, Revision};
 
     /// The message, without a signature.
     const MESSAGE: &str = "From: alice@sender.test\r\n\r\nHi.\r\n";
@@ -107,35 +119,26 @@ mod tests {
     /// The message with a DKIM2 signature of `sender.test`. An empty `nd`
     /// stands for none, and the signature can have a null body recipe.
     fn signed(nd: &str, null_recipe: bool) -> String {
-        let mut keys = MemorySigner::new();
-        let statement = keys.add_ed25519_key(&KEY).unwrap();
-        let signer = Dkim2Signer::new(b"sel".to_vec(), statement);
-        let mut dkim2 = Dkim2Signing::new("sender.test".to_owned(), vec![vec![signer]]);
-        if nd.is_empty() {
-            dkim2.mail_from = Some(b"<alice@sender.test>".to_vec());
-            dkim2.rcpt_to = vec![b"<bob@void.test>".to_vec()];
-        } else {
-            dkim2.next_domain = Some(nd.to_owned());
-        }
-        if null_recipe {
-            let mut revision = Revision::default();
-            revision.body = Some(BodyRevision::NullRecipe);
-            dkim2.revision = Some(revision);
-        }
-        let time = VerificationTime::from_unix_seconds(TIME).unwrap();
-        let mut options = SigningOptions::new(time);
-        options.dkim2 = Some(dkim2);
-        sign(&keys, options, MESSAGE)
+        let next = if nd.is_empty() { "bob@void.test" } else { nd };
+        let mut revision = Revision::default();
+        revision.body = Some(BodyRevision::NullRecipe);
+        let revision = if null_recipe { Some(revision) } else { None };
+        sign_dkim2(MESSAGE, "sender.test", next, revision)
     }
 
-    /// The result of DKIM2 for a message, for a caller that signs as
-    /// `void.test` and takes this many header fields.
-    fn read(message: &str, header_fields: u32) -> Dkim2 {
+    /// The results for a message, for a caller that signs as `void.test` and
+    /// takes this many header fields.
+    fn check(message: &str, header_fields: u32) -> CheckResults {
         let mut options = checked::options(&[Kind::Dkim2], 512);
         options.limits.header_field_count = header_fields;
         options.dkim2_next_domains.push("void.test".to_owned());
-        let record = key_record("sel._domainkey.sender.test");
-        Dkim2::from(&checked::check(options, message, &record))
+        let mut records = key_record("sel._domainkey.sender.test");
+        records += &key_record("sel._domainkey.other.test");
+        checked::check(options, message, &records)
+    }
+
+    fn read(message: &str, header_fields: u32) -> Dkim2 {
+        Dkim2::from(&check(message, header_fields))
     }
 
     #[test]
@@ -186,5 +189,52 @@ mod tests {
     fn action_080_reads_a_temperror() {
         let message = signed("", false).replace("sel:", "timeout:");
         assert_eq!(read(&message, 9), Dkim2::Temperror);
+    }
+
+    fn highest_signature(checked: &CheckResults) -> Option<HighestSignature> {
+        Results::new(checked, UsersMail::No, Network::Other, false).highest_signature
+    }
+
+    #[test]
+    fn action_064_reads_the_highest_signature() {
+        let mut expected = HighestSignature {
+            domain: domain("sender.test"),
+            nd: None,
+        };
+        let message = MESSAGE.replace("sender", "other");
+        let first = sign_dkim2(&message, "other.test", "alice@sender.test", None);
+        let unknown = first.replace("sel:", "timeout:");
+        for (first, result) in [(first, Dkim2::Pass), (unknown, Dkim2::Temperror)] {
+            let message = sign_dkim2(&first, "sender.test", "bob@void.test", None);
+            let checked = check(&message, 9);
+            assert_eq!(Dkim2::from(&checked), result);
+            assert_eq!(highest_signature(&checked).as_ref(), Some(&expected));
+        }
+        expected.nd = Some(domain("void.test"));
+        let checked = check(&signed("void.test", false), 9);
+        assert_eq!(highest_signature(&checked), Some(expected));
+    }
+
+    #[test]
+    fn action_065_has_no_signature_without_a_domain() {
+        let broken = format!("DKIM2-Signature: broken\r\n{MESSAGE}");
+        for message in [MESSAGE, &broken] {
+            assert_eq!(highest_signature(&check(message, 9)), None);
+        }
+        let mut checked = check(&signed("void.test", false), 9);
+        let result = checked.dkim2.as_mut().unwrap();
+        let signature = result.highest_signature.as_mut().unwrap();
+        signature.domain.lookup = None;
+        assert_eq!(highest_signature(&checked), None);
+        let mut checked = check(&signed("void.test", false), 9);
+        let result = checked.dkim2.as_mut().unwrap();
+        let signature = result.highest_signature.as_mut().unwrap();
+        let Dkim2Next::Domain(nd) = &mut signature.next else {
+            panic!("{signature:?}");
+        };
+        nd.lookup = None;
+        assert_eq!(highest_signature(&checked).unwrap().nd, None);
+        checked.dkim2 = None;
+        assert_eq!(highest_signature(&checked), None);
     }
 }
