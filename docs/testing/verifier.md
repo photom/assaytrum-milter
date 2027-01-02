@@ -35,7 +35,7 @@ Unless a scenario has other values:
 |---|---|---|---|---|---|
 | VERIFIER-001 | unit | A message whose only DKIM2 signature is valid and has `<alice@void.test>` in `rt=`, in a transaction with RCPT TO `<alice@void.test>` and `<hidden@void.test>` | it is checked and accepted | the new Authentication-Results field has `dkim2=fail` without a comment, and `hidden` is nowhere in the added fields | [VFY-008](../reference/requirements.md#checking-mail) |
 | VERIFIER-002 | unit | The same message, in a transaction with RCPT TO `<hidden@void.test>` alone | it is checked and accepted | the field has `dkim2=fail` with the comment `(FAIL: DKIM2-Signature i=1 RCPT TO <hidden@void.test> did not match)`, apart from its folds | [VFY-008](../reference/requirements.md#checking-mail), [authres-03 §3.3](https://datatracker.ietf.org/doc/html/draft-gondwana-dkim2-authres-03#section-3.3) |
-| VERIFIER-003 | unit | A message with an expired DKIM2 signature that has both recipients in `rt=`, in a transaction with these two recipients | it is checked and accepted | the field has `dkim2=fail` without a comment: the number of recipients decides, and not the reason of the result | [VFY-008](../reference/requirements.md#checking-mail) |
+| VERIFIER-003 | unit | A message with both recipients in `rt=` of its only DKIM2 signature, whose body has changed since then, in a transaction with these two recipients | it is checked and accepted | the field has `dkim2=fail` without a comment: the number of recipients decides, and not the reason of the result | [VFY-008](../reference/requirements.md#checking-mail) |
 
 ## Forged Authentication-Results fields
 

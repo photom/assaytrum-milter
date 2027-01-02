@@ -1,10 +1,13 @@
 //! A message on its way through the verifier milter.
 
 use super::from_fields::FromFields;
-use super::{CheckStopped, RunningCheck, users_mail};
-use crate::action::{self, Network, Picked, Results, UsersMail};
+use super::{CheckStopped, Deletion, Deletions, FIELD_FORM, RunningCheck, users_mail};
+use crate::action::{self, Decision, Network, Picked, Results, UsersMail};
 use crate::settings::Verifier;
-use assaytrum::{CheckOptions, CheckResults, Envelope, Level, Resolver, VerificationTime};
+use assaytrum::{
+    AuthenticationResults, AuthservId, CheckOptions, CheckResults, Envelope, HeaderFieldOut, Level,
+    Resolver, VerificationTime,
+};
 use std::sync::Arc;
 
 /// A message from outside, which the verifier milter checks while it arrives.
@@ -15,6 +18,9 @@ pub struct Message<R> {
     check: RunningCheck<R>,
     network: Network,
     from_fields: FromFields,
+    deletions: Deletions,
+    /// Whether the transaction has more than one RCPT TO.
+    several_recipients: bool,
     /// Whether the first line of the header section begins with a space or a
     /// tab. `None` before the first header field.
     first_line_folded: Option<bool>,
@@ -27,6 +33,19 @@ pub struct CheckedMessage {
     pub picked: Picked,
     /// The results of assaytrum.
     pub results: CheckResults,
+    /// The changes of its header fields, or `None` when the message is rejected
+    /// or deferred.
+    pub changes: Option<HeaderChanges>,
+}
+
+/// What the verifier milter changes in the header section of a message that it
+/// accepts or quarantines.
+#[derive(Debug, Clone)]
+pub struct HeaderChanges {
+    /// The fields to delete, in this order, and before a new field is added.
+    pub deletions: Vec<Deletion>,
+    /// The new Authentication-Results field, which goes to the top (VFY-003).
+    pub authentication_results: HeaderFieldOut,
 }
 
 impl<R: Resolver + 'static> Message<R> {
@@ -50,13 +69,17 @@ impl<R: Resolver + 'static> Message<R> {
             }
             Some(_) | None => Network::Other,
         };
+        let several_recipients = envelope.rcpt_to.len() > 1;
         let check = RunningCheck::new(options(&settings, time), envelope, resolver)?;
         let from_fields = FromFields::new(&settings.limits);
+        let deletions = Deletions::new(&settings.authserv_id, &settings.field_names);
         Ok(Some(Message {
             settings,
             check,
             network,
             from_fields,
+            deletions,
+            several_recipients,
             first_line_folded: None,
         }))
     }
@@ -69,6 +92,7 @@ impl<R: Resolver + 'static> Message<R> {
             self.first_line_folded = Some(folded);
         }
         self.from_fields.add(name, value);
+        self.deletions.add(name, value);
         self.check.header_field(name, value)
     }
 
@@ -82,7 +106,8 @@ impl<R: Resolver + 'static> Message<R> {
         self.check.body_chunk(chunk)
     }
 
-    /// Ends the message, and picks the action for it.
+    /// Ends the message, picks the action for it, and finds the changes of its
+    /// header fields.
     pub async fn finish(self) -> Result<CheckedMessage, CheckStopped> {
         let results = self.check.finish().await?;
         // assaytrum sees no header section when only SPF is on.
@@ -99,8 +124,38 @@ impl<R: Resolver + 'static> Message<R> {
         };
         let facts = Results::new(&results, users_mail, self.network, first_line_folded);
         let picked = action::pick(&facts, &self.settings.action);
-        Ok(CheckedMessage { picked, results })
+        let changes = match &picked.decision {
+            Decision::Accept | Decision::Quarantine => Some(HeaderChanges {
+                deletions: self.deletions.finish(users_mail),
+                authentication_results: authentication_results(
+                    &results,
+                    &self.settings.authserv_id,
+                    self.several_recipients,
+                ),
+            }),
+            Decision::Reject(_) | Decision::Defer(_) => None,
+        };
+        Ok(CheckedMessage {
+            picked,
+            results,
+            changes,
+        })
     }
+}
+
+/// The new Authentication-Results field. Its DKIM2 result has no comment when
+/// there are several recipients, because the comment can name one of them to
+/// the others (VFY-008).
+fn authentication_results(
+    results: &CheckResults,
+    authserv_id: &AuthservId,
+    several_recipients: bool,
+) -> HeaderFieldOut {
+    let mut shown = results.clone();
+    if several_recipients && let Some(dkim2) = &mut shown.dkim2 {
+        dkim2.text = None;
+    }
+    AuthenticationResults::generate(&shown, authserv_id, FIELD_FORM)
 }
 
 /// The options of a check with the settings of the operator.
@@ -120,18 +175,18 @@ fn options(settings: &Verifier, time: VerificationTime) -> CheckOptions {
 
 #[cfg(test)]
 mod tests {
-    use super::{CheckedMessage, Message, options};
+    use super::{CheckedMessage, Deletion, Message, options};
     use crate::action::Outcome;
     use crate::checked::{
         TIME, dns_answer, envelope, key_record, short, sign_dkim, sign_dkim2, split,
     };
     use crate::settings::{
-        Action, ActionSettings, Actions, Arrangement, Checks, Domain, Domains, Network, Networks,
-        UsersMailDomains, Verifier,
+        Action, ActionSettings, Actions, Arrangement, Checks, Domain, Domains, FieldName,
+        FieldNames, Network, Networks, UsersMailDomains, Verifier,
     };
     use assaytrum::{
-        Answer, DmarcMode, DocumentLimits, EarlierBody, Envelope, FieldForm, Limits, PastedRecords,
-        Question, Resolver, Revision, SnapshotResolver, VerificationTime,
+        Answer, AuthservId, DmarcMode, DocumentLimits, EarlierBody, Envelope, FieldForm, Limits,
+        PastedRecords, Question, Resolver, Revision, SnapshotResolver, VerificationTime,
     };
     use std::sync::{Arc, Mutex};
 
@@ -171,6 +226,8 @@ mod tests {
         Verifier {
             checks: Checks::new(true, true, true, Some(DmarcMode::Rfc9989)).unwrap(),
             limits: Limits::default(),
+            authserv_id: AuthservId::new(b"mx.void.test").unwrap(),
+            field_names: FieldNames::default(),
             internal_networks: Networks::default(),
             refused_networks: Networks::default(),
             users_mail: vec![UsersMailDomains {
@@ -255,9 +312,13 @@ mod tests {
         let mut envelope = envelope();
         envelope.mail_from = Some(format!("<{from}>").into_bytes());
         let (checked, _) = receive(operator(actions), envelope, message).await;
-        let picked = checked.unwrap().picked;
+        let CheckedMessage {
+            picked, changes, ..
+        } = checked.unwrap();
         assert_eq!(short(&picked.decision), decision, "{message}");
         assert_eq!(picked.outcomes, outcomes, "{message}");
+        let goes_on = matches!(decision, "accept" | "quarantine");
+        assert_eq!(changes.is_some(), goes_on, "{message}");
     }
 
     /// The message with a DKIM2 signature of `sender.test`, for `bob@void.test`.
@@ -333,6 +394,14 @@ mod tests {
             let mut settings = operator(Actions::default());
             settings.checks = Checks::new(spf, dkim, dkim2, dmarc).unwrap();
             let (checked, asked) = receive(settings, envelope(), &signed()).await;
+            let field = field(&checked);
+            let shown = [
+                field.contains("; spf="),
+                field.contains("; dkim="),
+                field.contains("; dkim2="),
+                field.contains("; dmarc="),
+            ];
+            assert_eq!(shown, [spf, dkim, dkim2, dmarc.is_some()], "{field}");
             let results = checked.unwrap().results;
             assert_eq!(results.spf_helo.is_some(), spf);
             assert_eq!(results.spf_mail_from.is_some(), spf);
@@ -550,5 +619,133 @@ mod tests {
             .insert(Network::new("192.0.2.1").unwrap());
         let (checked, _) = receive(settings, envelope(), &signed()).await;
         assert!(checked.is_none());
+    }
+
+    /// The new Authentication-Results field of a message, without its folds.
+    fn field(checked: &Option<CheckedMessage>) -> String {
+        let changes = checked.as_ref().unwrap().changes.as_ref().unwrap();
+        let field = &changes.authentication_results;
+        assert_eq!(field.name(), "Authentication-Results");
+        let value = str::from_utf8(field.value()).unwrap();
+        assert!(!value.contains('\r'));
+        value.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// The fields to delete from a message, as their names and numbers.
+    fn deleted(checked: &Option<CheckedMessage>) -> Vec<String> {
+        let changes = checked.as_ref().unwrap().changes.as_ref().unwrap();
+        let mut deleted = Vec::new();
+        for Deletion { name, number } in &changes.deletions {
+            deleted.push(format!("{name} {number}"));
+        }
+        deleted
+    }
+
+    #[tokio::test]
+    async fn verifier_040_adds_one_field_with_all_results() {
+        let message = sign_dkim(MESSAGE, "sender.test", "sel");
+        let message = sign_dkim2(&message, "sender.test", "bob@void.test", None);
+        let (checked, _) = receive(operator(rejecting()), envelope(), &message).await;
+        let field = field(&checked);
+        let mut results = Vec::new();
+        for result in field.split("; ") {
+            results.push(result.split(' ').next().unwrap());
+        }
+        let expected = "mx.void.test spf=pass spf=pass dkim=pass dkim2=pass dmarc=pass";
+        assert_eq!(results.join(" "), expected);
+        assert!(field.contains("smtp.helo=mail.sender.test;"), "{field}");
+        assert!(field.contains("smtp.mailfrom=sender.test;"), "{field}");
+        assert!(deleted(&checked).is_empty());
+    }
+
+    /// The RCPT TO of a transaction with these recipients.
+    fn rcpt_to(recipients: &str) -> Vec<Vec<u8>> {
+        let mut rcpt_to = Vec::new();
+        for recipient in recipients.split(' ') {
+            rcpt_to.push(format!("<{recipient}>").into_bytes());
+        }
+        rcpt_to
+    }
+
+    #[tokio::test]
+    async fn verifier_001_to_003_hide_the_recipients_from_each_other() {
+        let hidden = "(FAIL: DKIM2-Signature i=1 RCPT TO <hidden@void.test> did not match)";
+        let valid = sign_dkim2(MESSAGE, "sender.test", "alice@void.test", None);
+        let both = "alice@void.test hidden@void.test";
+        let changed = sign_dkim2(MESSAGE, "sender.test", both, None).replace("Hi.", "Ho.");
+        for (message, recipients, comment) in [
+            (&valid, "hidden@void.test", hidden),
+            (&valid, both, "reason="),
+            (&changed, both, "reason="),
+        ] {
+            let mut envelope = envelope();
+            envelope.rcpt_to = rcpt_to(recipients);
+            let settings = operator(Actions::default());
+            let (checked, _) = receive(settings, envelope, message).await;
+            let field = field(&checked);
+            assert!(field.contains(&format!("dkim2=fail {comment}")), "{field}");
+            assert_eq!(field.contains("hidden"), comment == hidden);
+            // The log has the reason in any case.
+            assert!(checked.unwrap().results.dkim2.unwrap().text.is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn verifier_014_and_016_delete_forged_fields() {
+        let added = "Authentication-Results: mx.void.test; dmarc=pass\r\nX-Assaytrum-Sign: yes\r\n";
+        let message = sign_dkim(&format!("{added}{MESSAGE}"), "sender.test", "sel");
+        assert!(message.contains(":authentication-results;"), "{message}");
+        let (checked, _) = receive(operator(rejecting()), envelope(), &message).await;
+        assert!(field(&checked).contains("dkim=pass"));
+        let forged = ["Authentication-Results 1", "X-Assaytrum-Sign 1"];
+        assert_eq!(deleted(&checked), forged);
+        let message = format!("{added}{}", from_user("alice@void.test", "sel"));
+        let (checked, _) = receive(operator(rejecting()), envelope(), &message).await;
+        assert_eq!(deleted(&checked), ["Authentication-Results 1"]);
+    }
+
+    #[tokio::test]
+    async fn verifier_030_names_the_test_mode_of_a_key() {
+        let message = sign_dkim(MESSAGE, "sender.test", "testing");
+        let record = key_record("testing._domainkey.sender.test").replace("; p=", "; t=y; p=");
+        let mut envelope = envelope();
+        envelope.mail_from = Some(b"<alice@other.test>".to_vec());
+        let mut actions = rejecting();
+        actions.spf_fail = Action::Accept;
+        let (checked, _) = receive_with(&record, operator(actions), envelope, &message).await;
+        let field = field(&checked);
+        for result in [
+            "dkim=pass (key in test mode)",
+            "(pass rests on testing keys)",
+        ] {
+            assert!(field.contains(result), "{field}");
+        }
+    }
+
+    #[tokio::test]
+    async fn verifier_085_changes_a_quarantined_message() {
+        let mut actions = rejecting();
+        actions.spf_fail = Action::Quarantine;
+        let message = MESSAGE.replace("sender", "other");
+        let outcomes = [Outcome::SpfFail];
+        check(
+            actions,
+            "alice@other.test",
+            &message,
+            "quarantine",
+            &outcomes,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn verifier_091_takes_the_field_names_of_the_operator() {
+        let mut settings = operator(rejecting());
+        let [id, sign] = ["X-Void-ID", "X-Void-Sign"];
+        let (id, sign) = (FieldName::new(id).unwrap(), FieldName::new(sign).unwrap());
+        settings.field_names = FieldNames::new(id, sign).unwrap();
+        let message = format!("X-Assaytrum-ID: a\r\nX-Void-ID: a\r\nX-Void-Sign: a\r\n{MESSAGE}");
+        let (checked, _) = receive(settings, envelope(), &message).await;
+        assert_eq!(deleted(&checked), ["X-Void-ID 1", "X-Void-Sign 1"]);
     }
 }

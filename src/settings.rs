@@ -10,7 +10,7 @@ pub use domain::{Domain, Domains, lowercase};
 pub use field::{FieldName, FieldNames, InvalidFieldName};
 pub use network::{InvalidNetwork, Network, Networks};
 
-use assaytrum::Limits;
+use assaytrum::{AuthservId, Limits};
 
 /// What the operator wants to happen to a message after an outcome (ACT-002).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -44,6 +44,10 @@ pub struct Verifier {
     pub checks: Checks,
     /// The limits of assaytrum for the checks of one message.
     pub limits: Limits,
+    /// The authserv-id of the operator (VFY-003).
+    pub authserv_id: AuthservId,
+    /// The names of the milter's own header fields (CFG-007).
+    pub field_names: FieldNames,
     /// The networks whose mail isn't checked (VFY-002).
     pub internal_networks: Networks,
     /// The networks of the cloud ESPs whose other mail the operator refuses
