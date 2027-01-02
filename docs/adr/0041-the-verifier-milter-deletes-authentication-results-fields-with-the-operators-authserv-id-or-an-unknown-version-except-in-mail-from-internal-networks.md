@@ -1,6 +1,6 @@
 # ADR 0041: The verifier milter deletes Authentication-Results fields with the operator's authserv-id or an unknown version, except in mail from internal networks
 
-- Status: Accepted
+- Status: Superseded by ADR 0043
 - Date: 2027-01-02
 - Affects: VFY-009, OUT-008, the setting `internal_networks`
 
